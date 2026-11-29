@@ -1,0 +1,65 @@
+{
+  "name": "snejinka",
+  "productName": "Snejinka",
+  "version": "1.1.0",
+  "description": "Interactive desktop snow, seasonal weather, and snowmen for Windows.",
+  "author": "Snejinka",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "npm run build:helper && electron-builder --win nsis portable",
+    "build:helper": "node ./build/helper.cjs"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "bg.snejinka.app",
+    "productName": "Snejinka",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "icon.js",
+      "overlay.html",
+      "overlay.js",
+      "panel.html",
+      "panel.js"
+    ],
+    "extraResources": [
+      {
+        "from": "helper",
+        "to": "helper",
+        "filter": [
+          "snejinka-helper.exe"
+        ]
+      }
+    ],
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Snejinka",
+      "runAfterFinish": true,
+      "artifactName": "Snejinka-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Snejinka-Portable-${version}.${ext}",
+      "requestExecutionLevel": "user"
+    }
+  }
+}
