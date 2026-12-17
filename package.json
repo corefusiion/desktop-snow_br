@@ -8,7 +8,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "dist": "npm run build:helper && electron-builder --win nsis portable",
+    "dist": "npm run build:helper && electron-builder --win nsis portable --publish never",
     "build:helper": "node ./build/helper.cjs"
   },
   "devDependencies": {
