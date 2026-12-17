@@ -1,8 +1,8 @@
 {
   "name": "snejinka",
   "productName": "Snejinka",
-  "version": "1.1.0",
-  "description": "Interactive desktop snow, seasonal weather, and snowmen for Windows.",
+  "version": "1.2.0",
+  "description": "Neve interativa, estações do ano, tempestades e bonecos de neve na área de trabalho do Windows.",
   "author": "Snejinka",
   "main": "main.js",
   "private": true,
@@ -25,6 +25,8 @@
     "files": [
       "main.js",
       "preload.js",
+      "i18n.js",
+      "soundscape.js",
       "icon.js",
       "overlay.html",
       "overlay.js",

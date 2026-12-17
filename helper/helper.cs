@@ -1,5 +1,5 @@
-// Помощник: следи позициите на прозорците, курсора и клавишите.
-// Пише по един JSON ред на всеки ~33 ms в stdout.
+// Snejinka Helper: monitora janelas visíveis, velocidade/aceleração, tela cheia, teclas e economia de bateria.
+// Emite uma linha JSON no stdout a cada ~33 ms.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -26,20 +26,56 @@ class Helper
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int s);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
+    [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS sps);
 
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
     [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct SYSTEM_POWER_STATUS
+    {
+        public byte ACLineStatus;
+        public byte BatteryFlag;
+        public byte BatteryLifePercent;
+        public byte SystemStatusFlag;
+        public int BatteryLifeTime;
+        public int BatteryFullLifeTime;
+    }
 
+    class WinMotion
+    {
+        public int L, T;
+        public double Vx, Vy, Ax, Ay;
+        public long Tick;
+    }
+
+    const int GWL_STYLE = -16;
     const int GWL_EXSTYLE = -20;
+    const int WS_CAPTION = 0x00C00000;
+    const int WS_MAXIMIZE = 0x01000000;
     const int WS_EX_TOOLWINDOW = 0x80;
     const int WS_EX_NOACTIVATE = 0x08000000;
     const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     const int DWMWA_CLOAKED = 14;
 
     static uint ownPid;
-    static StringBuilder sb = new StringBuilder(4096);
+    static StringBuilder sb = new StringBuilder(8192);
     static StringBuilder cls = new StringBuilder(256);
+    static Dictionary<long, WinMotion> motions = new Dictionary<long, WinMotion>(64);
+    static List<long> staleIds = new List<long>(16);
     static bool first;
+    static long frameTick;
+    static double dtSec = 0.033;
+
+    static double Clamp(double v, double min, double max)
+    {
+        return v < min ? min : (v > max ? max : v);
+    }
+
+    static bool GetBounds(IntPtr h, out RECT r)
+    {
+        if (DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, out r, 16) == 0) return true;
+        return GetWindowRect(h, out r);
+    }
 
     static bool OnWindow(IntPtr h, IntPtr l)
     {
@@ -63,13 +99,94 @@ class Helper
         }
 
         RECT r;
-        if (DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, out r, 16) != 0) GetWindowRect(h, out r);
+        if (!GetBounds(h, out r)) return true;
         if (r.R - r.L < 60 || r.B - r.T < 30) return true;
+
+        long id = h.ToInt64();
+        double vx = 0, vy = 0, ax = 0, ay = 0;
+        WinMotion m;
+        if (motions.TryGetValue(id, out m))
+        {
+            double rawVx = (r.L - m.L) / dtSec;
+            double rawVy = (r.T - m.T) / dtSec;
+            // Filtro exponencial leve para evitar picos por quantização de 1px
+            vx = Clamp(m.Vx * 0.35 + rawVx * 0.65, -4500.0, 4500.0);
+            vy = Clamp(m.Vy * 0.35 + rawVy * 0.65, -4500.0, 4500.0);
+            double rawAx = (vx - m.Vx) / dtSec;
+            double rawAy = (vy - m.Vy) / dtSec;
+            ax = Clamp(m.Ax * 0.3 + rawAx * 0.7, -28000.0, 28000.0);
+            ay = Clamp(m.Ay * 0.3 + rawAy * 0.7, -28000.0, 28000.0);
+            m.L = r.L; m.T = r.T;
+            m.Vx = vx; m.Vy = vy;
+            m.Ax = ax; m.Ay = ay;
+            m.Tick = frameTick;
+        }
+        else
+        {
+            m = new WinMotion { L = r.L, T = r.T, Tick = frameTick };
+            motions[id] = m;
+        }
 
         if (!first) sb.Append(',');
         first = false;
-        sb.Append('[').Append(h.ToInt64()).Append(',').Append(r.L).Append(',').Append(r.T).Append(',')
-          .Append(r.R).Append(',').Append(r.B).Append(',').Append(taskbar ? 1 : 0).Append(']');
+        sb.Append('[').Append(id).Append(',').Append(r.L).Append(',').Append(r.T).Append(',')
+          .Append(r.R).Append(',').Append(r.B).Append(',').Append(taskbar ? 1 : 0);
+
+        int ivx = (int)Math.Round(vx);
+        int ivy = (int)Math.Round(vy);
+        int iax = (int)Math.Round(ax);
+        int iay = (int)Math.Round(ay);
+        if (Math.Abs(ivx) >= 4 || Math.Abs(ivy) >= 4 || Math.Abs(iax) >= 20 || Math.Abs(iay) >= 20)
+        {
+            sb.Append(',').Append(ivx).Append(',').Append(ivy).Append(',').Append(iax).Append(',').Append(iay);
+        }
+        sb.Append(']');
+        return true;
+    }
+
+    static bool IsFullscreenForeground(out RECT monitorRect)
+    {
+        monitorRect = new RECT();
+        IntPtr fg = GetForegroundWindow();
+        if (fg == IntPtr.Zero || IsIconic(fg)) return false;
+
+        uint pid; GetWindowThreadProcessId(fg, out pid);
+        if (pid == ownPid) return false;
+
+        cls.Clear(); GetClassName(fg, cls, 256);
+        string c = cls.ToString();
+        if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") return false;
+
+        RECT r;
+        if (!GetBounds(fg, out r)) return false;
+        RECT wr;
+        if (GetWindowRect(fg, out wr))
+        {
+            // Para jogos borderless ou exclusivos, usa o maior retângulo externo se necessário
+            if (wr.L < r.L) r.L = wr.L;
+            if (wr.T < r.T) r.T = wr.T;
+            if (wr.R > r.R) r.R = wr.R;
+            if (wr.B > r.B) r.B = wr.B;
+        }
+
+        var mi = new MONITORINFO();
+        mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+        if (!GetMonitorInfo(MonitorFromWindow(fg, 2), ref mi)) return false;
+
+        bool coversMonitor = r.L <= mi.rcMonitor.L + 1 && r.T <= mi.rcMonitor.T + 1 &&
+                             r.R >= mi.rcMonitor.R - 1 && r.B >= mi.rcMonitor.B - 1;
+        if (!coversMonitor) return false;
+
+        bool taskbarAutoHidden = mi.rcWork.L == mi.rcMonitor.L && mi.rcWork.T == mi.rcMonitor.T &&
+                                 mi.rcWork.R == mi.rcMonitor.R && mi.rcWork.B == mi.rcMonitor.B;
+        if (taskbarAutoHidden)
+        {
+            int style = GetWindowLong(fg, GWL_STYLE);
+            bool normalMaximized = (style & WS_CAPTION) == WS_CAPTION && (style & WS_MAXIMIZE) != 0;
+            if (normalMaximized) return false;
+        }
+
+        monitorRect = mi.rcMonitor;
         return true;
     }
 
@@ -79,16 +196,31 @@ class Helper
         ownPid = args.Length > 0 ? uint.Parse(args[0]) : 0;
         int parentPid = args.Length > 1 ? int.Parse(args[1]) : 0;
         EnumProc proc = OnWindow;
-        var watch = Stopwatch.StartNew();
+        var parentWatch = Stopwatch.StartNew();
+        var frameWatch = Stopwatch.StartNew();
         var stdout = Console.Out;
+        bool batterySaver = false;
 
         while (true)
         {
-            if (parentPid != 0 && watch.ElapsedMilliseconds > 1000)
+            if (parentWatch.ElapsedMilliseconds > 1000)
             {
-                watch.Restart();
-                try { if (Process.GetProcessById(parentPid).HasExited) return; } catch { return; }
+                parentWatch.Restart();
+                if (parentPid != 0)
+                {
+                    try { if (Process.GetProcessById(parentPid).HasExited) return; } catch { return; }
+                }
+                SYSTEM_POWER_STATUS sps;
+                if (GetSystemPowerStatus(out sps))
+                {
+                    batterySaver = (sps.SystemStatusFlag & 1) != 0;
+                }
             }
+
+            long elapsedTicks = frameWatch.ElapsedTicks;
+            frameWatch.Restart();
+            dtSec = Clamp(elapsedTicks / (double)Stopwatch.Frequency, 0.01, 0.25);
+            frameTick++;
 
             sb.Clear();
             sb.Append("{\"w\":[");
@@ -96,27 +228,27 @@ class Helper
             EnumWindows(proc, IntPtr.Zero);
             sb.Append("]");
 
+            if (motions.Count > 0)
+            {
+                staleIds.Clear();
+                foreach (KeyValuePair<long, WinMotion> kv in motions)
+                {
+                    if (kv.Value.Tick != frameTick) staleIds.Add(kv.Key);
+                }
+                for (int i = 0; i < staleIds.Count; i++) motions.Remove(staleIds[i]);
+            }
+
             bool ctrl = (GetAsyncKeyState(0x11) & 0x8000) != 0;
             bool lmb = (GetAsyncKeyState(0x01) & 0x8000) != 0;
-            sb.Append(",\"k\":").Append(ctrl ? 1 : 0).Append(",\"m\":").Append(lmb ? 1 : 0);
+            sb.Append(",\"k\":").Append(ctrl ? 1 : 0)
+              .Append(",\"m\":").Append(lmb ? 1 : 0)
+              .Append(",\"bs\":").Append(batterySaver ? 1 : 0);
 
-            // Полноекранно приложение на преден план (игра, видео)?
-            IntPtr fg = GetForegroundWindow();
-            if (fg != IntPtr.Zero)
+            RECT fsRect;
+            if (IsFullscreenForeground(out fsRect))
             {
-                cls.Clear(); GetClassName(fg, cls, 256);
-                string c = cls.ToString();
-                if (c != "Progman" && c != "WorkerW" && c != "Shell_TrayWnd")
-                {
-                    RECT r; GetWindowRect(fg, out r);
-                    var mi = new MONITORINFO(); mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
-                    if (GetMonitorInfo(MonitorFromWindow(fg, 2), ref mi) &&
-                        r.L <= mi.rcMonitor.L && r.T <= mi.rcMonitor.T && r.R >= mi.rcMonitor.R && r.B >= mi.rcMonitor.B)
-                    {
-                        sb.Append(",\"fs\":[").Append(mi.rcMonitor.L).Append(',').Append(mi.rcMonitor.T).Append(',')
-                          .Append(mi.rcMonitor.R).Append(',').Append(mi.rcMonitor.B).Append(']');
-                    }
-                }
+                sb.Append(",\"fs\":[").Append(fsRect.L).Append(',').Append(fsRect.T).Append(',')
+                  .Append(fsRect.R).Append(',').Append(fsRect.B).Append(']');
             }
             sb.Append('}');
 

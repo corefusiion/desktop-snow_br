@@ -1,96 +1,261 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
 <title>Snejinka</title>
 <style>
   :root {
-    --surface: #0b1030; --raised: #16205a; --accent: #4361e8; --accent-ink: #fff;
-    --ink: #f3f6ff; --muted: #a7b2d6; --glass: rgba(255,255,255,.08); --line: rgba(255,255,255,.16);
+    --surface: rgba(24, 28, 42, .90);
+    --card: rgba(255, 255, 255, .055);
+    --card-hover: rgba(255, 255, 255, .10);
+    --raised: #1e2438;
+    --accent: #60a5fa;
+    --accent-solid: #3b82f6;
+    --accent-ink: #ffffff;
+    --ink: #f5f7ff;
+    --muted: #a6b0cc;
+    --line: rgba(255, 255, 255, .12);
+    --line-strong: rgba(255, 255, 255, .20);
+    --shadow: 0 18px 42px rgba(0, 0, 0, .48), inset 0 1px 0 rgba(255, 255, 255, .08);
+    --warn-bg: rgba(245, 158, 11, .16);
+    --warn-ink: #fcd34d;
     --font-ui: "Segoe UI Variable Text", "Segoe UI", -apple-system, sans-serif;
   }
   @media (prefers-color-scheme: light) {
-    :root { --surface: #e6edf8; --raised: #ffffff; --accent: #2f4fd0; --ink: #111833; --muted: #4a5578;
-      --glass: rgba(17,24,51,.05); --line: rgba(17,24,51,.12); }
-    .panel { background: rgba(255,255,255,.97) !important; }
+    :root {
+      --surface: rgba(246, 248, 253, .92);
+      --card: rgba(255, 255, 255, .72);
+      --card-hover: rgba(255, 255, 255, .96);
+      --raised: #ffffff;
+      --accent: #2563eb;
+      --accent-solid: #2563eb;
+      --accent-ink: #ffffff;
+      --ink: #111827;
+      --muted: #525d75;
+      --line: rgba(17, 24, 39, .10);
+      --line-strong: rgba(17, 24, 39, .16);
+      --shadow: 0 16px 38px rgba(15, 23, 42, .18), inset 0 1px 0 rgba(255, 255, 255, .9);
+      --warn-bg: rgba(245, 158, 11, .14);
+      --warn-ink: #b45309;
+    }
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
-  body { display: flex; flex-direction: column; justify-content: flex-end; padding: 0; font: 400 13px/16px var(--font-ui); color: var(--ink); -webkit-user-select: none; user-select: none; }
+  body {
+    display: flex; flex-direction: column; justify-content: flex-end; padding: 0;
+    font: 400 12.5px/16px var(--font-ui); color: var(--ink);
+    -webkit-user-select: none; user-select: none;
+  }
   button { font: inherit; color: inherit; }
 
-  .panel { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 14px; max-height: 100vh; overflow-y: auto; scrollbar-width: thin;
-    background: rgba(18, 26, 74, .97); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  .panel {
+    display: flex; flex-direction: column; gap: 10px; padding: 14px;
+    border-radius: 14px; max-height: 100vh; overflow-y: auto; overflow-x: hidden;
+    scrollbar-width: thin;
+    background: var(--surface);
+    backdrop-filter: blur(28px) saturate(140%);
+    -webkit-backdrop-filter: blur(28px) saturate(140%);
+    border: 1px solid var(--line-strong);
+    box-shadow: var(--shadow);
+  }
 
-  .head { display: flex; align-items: center; gap: 12px; -webkit-app-region: drag; cursor: move; }
-  .head button { -webkit-app-region: no-drag; }
+  .head { display: flex; align-items: center; gap: 8px; -webkit-app-region: drag; cursor: move; }
+  .head button, .head .lang-pill { -webkit-app-region: no-drag; }
   .grip { color: var(--muted); font-size: 11px; letter-spacing: 1px; }
-  .logo { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; background: var(--accent); color: var(--accent-ink); }
-  .name { flex: 1; font-size: 14px; line-height: 18px; font-weight: 600; }
-  .icon-btn { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--line); background: var(--glass); color: var(--ink); cursor: pointer; }
-  .icon-btn:hover { background: var(--line); }
+  .logo {
+    display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px;
+    background: linear-gradient(135deg, var(--accent-solid), #6366f1);
+    color: var(--accent-ink); flex: none; box-shadow: 0 2px 8px rgba(59, 130, 246, .35);
+  }
+  .name { flex: 1; font-size: 14px; line-height: 18px; font-weight: 600; letter-spacing: -.01em; }
+  .lang-pill {
+    display: inline-flex; padding: 2px; border-radius: 7px;
+    border: 1px solid var(--line); background: var(--card); gap: 2px;
+  }
+  .lang-pill button {
+    border: 0; background: transparent; color: var(--muted);
+    font-size: 10px; font-weight: 600; padding: 3px 7px; border-radius: 5px;
+    cursor: pointer; line-height: 14px; transition: background .15s, color .15s;
+  }
+  .lang-pill button:hover { color: var(--ink); background: var(--card-hover); }
+  .lang-pill button[aria-pressed=true] { background: var(--accent-solid); color: var(--accent-ink); }
+  .icon-btn {
+    display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px;
+    border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    cursor: pointer; flex: none; transition: background .15s;
+  }
+  .icon-btn:hover { background: var(--card-hover); }
   .icon-btn--sm { width: 22px; height: 22px; border: 0; background: transparent; color: var(--muted); }
   .play, [aria-pressed=true] .pause { display: none; }
   [aria-pressed=true] .play { display: block; }
 
-  .label { margin: 0 0 8px; font: 600 11px/14px var(--font-ui); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-  .row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-  .row .label { margin: 0; flex: 1; }
-  .readout { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  /* Abas estilo Windows 11 */
+  .tabs {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px;
+    padding: 3px; border-radius: 9px; background: var(--card); border: 1px solid var(--line);
+  }
+  .tab {
+    position: relative; border: 0; background: transparent; color: var(--muted);
+    font-size: 11.5px; font-weight: 600; padding: 6px 4px; border-radius: 6px;
+    cursor: pointer; transition: background .15s, color .15s; white-space: nowrap;
+  }
+  .tab:hover { color: var(--ink); background: var(--card-hover); }
+  .tab[aria-selected=true] {
+    background: var(--raised); color: var(--ink);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .18), inset 0 -2px 0 var(--accent);
+  }
+  .tab-pane { display: none; flex-direction: column; gap: 11px; }
+  .tab-pane.active { display: flex; }
 
-  .seg { display: flex; gap: 4px; padding: 4px; border-radius: 6px; background: var(--glass); border: 1px solid var(--line); }
-  .seg button { flex: 1; display: grid; justify-items: center; gap: 4px; padding: 8px 0; border: 0; border-radius: 5px; cursor: pointer; background: transparent; font-size: 12px; }
-  .seg button:hover { background: var(--line); }
-  .seg button[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
+  .card {
+    padding: 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .label {
+    margin: 0; font: 600 10.5px/14px var(--font-ui); letter-spacing: .05em;
+    text-transform: uppercase; color: var(--muted);
+  }
+  .row { display: flex; align-items: center; gap: 6px; }
+  .row .label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .readout { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .subhint { margin: 0; font-size: 11px; line-height: 15px; color: var(--muted); }
+
+  .mini-pill {
+    border: 1px solid var(--line); background: var(--card); color: var(--muted);
+    border-radius: 6px; padding: 2px 8px; font-size: 10.5px; cursor: pointer;
+    white-space: nowrap; line-height: 16px; transition: background .15s, color .15s;
+  }
+  .mini-pill:hover { background: var(--card-hover); color: var(--ink); }
+  .mini-pill[aria-pressed=true] { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--accent-ink); }
+
+  .seg { display: flex; gap: 4px; padding: 3px; border-radius: 8px; background: rgba(0, 0, 0, .12); border: 1px solid var(--line); }
+  @media (prefers-color-scheme: light) { .seg { background: rgba(15, 23, 42, .04); } }
+  .seg button {
+    flex: 1; display: grid; justify-items: center; gap: 3px; padding: 6px 2px;
+    border: 0; border-radius: 6px; cursor: pointer; background: transparent;
+    font-size: 11.5px; transition: background .15s, color .15s;
+  }
+  .seg button:hover { background: var(--card-hover); }
+  .seg button[aria-pressed=true] { background: var(--accent-solid); color: var(--accent-ink); box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+  .seg--season button { padding: 5px 1px; font-size: 10.5px; gap: 2px; }
+  .emo { font-size: 14px; line-height: 17px; }
+
+  .sliders { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: end; }
+  .range { width: 100%; margin: 2px 0 0; accent-color: var(--accent-solid); cursor: pointer; }
 
   .tools { display: flex; gap: 8px; }
-  .tool { flex: 1; display: flex; align-items: center; gap: 8px; padding: 12px 8px; text-align: left; border: 1.5px solid var(--line); border-radius: 6px; cursor: pointer; background: var(--glass); font-size: 12px; }
-  .tool[aria-pressed=true] { border-color: var(--accent); }
+  .tool {
+    flex: 1; display: flex; align-items: center; gap: 8px; padding: 9px; text-align: left;
+    border: 1.5px solid var(--line); border-radius: 8px; cursor: pointer; background: var(--card);
+    font-size: 12px; transition: border-color .15s, background .15s;
+  }
+  .tool:hover { background: var(--card-hover); }
+  .tool[aria-pressed=true] { border-color: var(--accent); background: rgba(59, 130, 246, .12); }
   .tool__ico { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--line); color: var(--accent); }
-  .tool[aria-pressed=true] .tool__ico { background: var(--accent); color: var(--accent-ink); }
-  .tool__txt { display: grid; }
-  .tool__txt small { font-size: 10px; line-height: 14px; color: var(--muted); }
+  .tool[aria-pressed=true] .tool__ico { background: var(--accent-solid); color: var(--accent-ink); }
+  .tool__txt { display: grid; min-width: 0; }
+  .tool__txt small { font-size: 10px; line-height: 13px; color: var(--muted); }
 
-  #throwEvery button { font-size: 11px; padding: 7px 0; }
-  .throw-now { border: 1px solid var(--line); background: var(--glass); color: var(--ink); border-radius: 5px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
-  .throw-now:hover { background: var(--line); }
-  .range { width: 100%; margin: 0; accent-color: var(--accent); cursor: pointer; }
-  #storm button { font-size: 11px; padding: 6px 0; }
+  #throwEvery button { font-size: 11px; padding: 6px 0; }
+  .throw-now {
+    border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    border-radius: 6px; padding: 3px 9px; font-size: 11px; cursor: pointer;
+  }
+  .throw-now:hover { background: var(--card-hover); }
+
   .toggles { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
-  .toggles .digger { min-width: 0; }
-  .toggles .switch { flex: none; }
-  .panel { overflow-x: hidden; }
-  .seg--season button { padding: 6px 0; font-size: 11px; gap: 2px; }
-  .emo { font-size: 15px; line-height: 18px; }
+  .digger {
+    display: flex; align-items: center; gap: 7px; padding: 8px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--card);
+    cursor: pointer; font-size: 11.5px; min-width: 0;
+  }
+  .digger:hover { background: var(--card-hover); }
+  .digger__ico { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: #f2b705; font-size: 13px; }
   .digger__ico--tree { background: #3a8a4f; }
-  .digger { display: flex; align-items: center; gap: 6px; padding: 8px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--glass); cursor: pointer; font-size: 12px; }
-  .digger__ico { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; background: #f2b705; font-size: 14px; }
-  .digger .tool__txt { flex: 1; }
-  .switch { appearance: none; -webkit-appearance: none; position: relative; width: 34px; height: 20px; margin: 0; border-radius: 999px; background: var(--line); cursor: pointer; transition: background .15s; }
-  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .15s; }
-  .switch:checked { background: var(--accent); }
-  .switch:checked::after { transform: translateX(14px); }
-  .pad { height: 84px; border-radius: 6px; cursor: crosshair; touch-action: none; background: var(--glass); border: 1px solid var(--line); }
+  .digger .tool__txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .switch-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 4px 0; cursor: pointer;
+  }
+  .switch-row__info { display: grid; gap: 2px; min-width: 0; }
+  .switch-row__info b { font-size: 12px; font-weight: 600; }
+  .switch-row__info small { font-size: 10.5px; line-height: 14px; color: var(--muted); }
+  .switch {
+    appearance: none; -webkit-appearance: none; position: relative; flex: none;
+    width: 34px; height: 19px; margin: 0; border-radius: 999px;
+    background: var(--line-strong); cursor: pointer; transition: background .15s;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3);
+    transition: transform .15s;
+  }
+  .switch:checked { background: var(--accent-solid); }
+  .switch:checked::after { transform: translateX(15px); }
+
+  .event-row {
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+    border-radius: 8px; border: 1px solid var(--line); background: rgba(0,0,0,.08);
+  }
+  @media (prefers-color-scheme: light) { .event-row { background: rgba(255,255,255,.55); } }
+  .event-ico { font-size: 17px; flex: none; }
+  .event-info { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .event-info b { font-size: 12px; font-weight: 600; }
+  .event-info small { font-size: 10px; line-height: 13px; color: var(--muted); }
+  .event-btn {
+    border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    border-radius: 6px; padding: 4px 8px; font-size: 10.5px; font-weight: 600; cursor: pointer;
+  }
+  .event-btn:hover { background: var(--accent-solid); color: var(--accent-ink); border-color: var(--accent-solid); }
+
+  .decor-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .decor-actions button { flex: 1; min-width: 90px; }
+
+  .audio-mute {
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    width: 100%; padding: 8px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--accent-solid); color: var(--accent-ink); font-weight: 600; cursor: pointer;
+    transition: background .15s, color .15s;
+  }
+  .audio-mute[aria-pressed=true] { background: var(--card); color: var(--muted); }
+  .audio-mute:hover { filter: brightness(1.06); }
+  .audio-ch { display: grid; gap: 3px; }
+  .audio-ch .row { margin-bottom: 0; }
+  .audio-ch__title { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; flex: 1; min-width: 0; }
+
+  .badge-warn {
+    display: none; align-items: center; gap: 6px; padding: 6px 9px; border-radius: 7px;
+    background: var(--warn-bg); color: var(--warn-ink); font-size: 11px; font-weight: 600;
+  }
+  .badge-warn.show { display: flex; }
+
+  .pad { height: 84px; border-radius: 8px; cursor: crosshair; touch-action: none; background: rgba(0,0,0,.12); border: 1px solid var(--line); }
+  @media (prefers-color-scheme: light) { .pad { background: rgba(15, 23, 42, .04); } }
   .pad svg { display: block; width: 100%; height: 100%; }
-  .ring { fill: none; stroke: var(--line); stroke-width: 1; }
+  .ring { fill: none; stroke: var(--line-strong); stroke-width: 1; }
   .ring--in { stroke-dasharray: 2 4; }
   .axis { stroke: var(--line); stroke-width: 1; }
   .dir { fill: var(--muted); font: 600 9.5px var(--font-ui); text-anchor: middle; }
   .arrow { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
   .knob { fill: var(--raised); stroke: var(--accent); stroke-width: 2.5; }
 
-  .clear { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 36px; border-radius: 6px; cursor: pointer; border: 1px solid var(--line); background: var(--glass); }
-  .clear:hover { background: var(--line); }
+  .clear {
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    width: 100%; min-height: 33px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--card); font-weight: 600;
+  }
+  .clear:hover { background: var(--card-hover); }
   .status { margin: 0; font-size: 11px; line-height: 14px; color: var(--muted); text-align: center; min-height: 14px; }
-  .hint { margin: 0; font-size: 11px; line-height: 15px; color: var(--muted); }
-  .hint kbd { display: inline-block; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; font: 600 10px/15px var(--font-ui); color: var(--ink); }
+  .hint { margin: 0; font-size: 10.5px; line-height: 14px; color: var(--muted); }
+  .hint kbd { display: inline-block; padding: 0 4px; border: 1px solid var(--line-strong); border-radius: 4px; font: 600 9.5px/14px var(--font-ui); color: var(--ink); }
 
-  .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
-  .check { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; }
-  .check input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-  .quit { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 4px 6px; border-radius: 5px; font-size: 12px; }
-  .quit:hover { color: var(--ink); background: var(--line); }
+  .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .check { display: flex; align-items: center; gap: 7px; cursor: pointer; font-size: 11.5px; }
+  .check input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent-solid); cursor: pointer; }
+  .quit { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 4px 8px; border-radius: 6px; font-size: 11.5px; }
+  .quit:hover { color: var(--ink); background: var(--card-hover); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>
 </head>
@@ -108,127 +273,313 @@
   <div class="head">
     <span class="logo"><svg width="16" height="16"><use href="#i-flake"/></svg></span>
     <span class="name">Snejinka</span>
-    <span class="grip" title="Drag here to move the panel">⠿</span>
-    <button class="icon-btn" id="pause" type="button" aria-pressed="false" title="Pause">
+    <div class="lang-pill" id="langSwitch" title="Alternar idioma (PT-BR / EN)">
+      <button type="button" data-lang="pt-BR" aria-pressed="true">PT-BR</button>
+      <button type="button" data-lang="en" aria-pressed="false">EN</button>
+    </div>
+    <span class="grip" id="grip" title="Arraste aqui para mover o painel">⠿</span>
+    <button class="icon-btn" id="pause" type="button" aria-pressed="false" title="Pausar (Ctrl+Alt+S)">
       <svg class="pause" viewBox="0 0 16 16" width="12" height="12"><path d="M4 2.5h2.6v11H4zM9.4 2.5H12v11H9.4z" fill="currentColor"/></svg>
       <svg class="play" viewBox="0 0 16 16" width="12" height="12"><path d="M4.5 2.2 13.5 8l-9 5.8z" fill="currentColor"/></svg>
     </button>
   </div>
 
-  <section>
-    <div class="row">
-      <h3 class="label">Season</h3>
-      <span class="readout" id="seasonNow"></span>
-    </div>
-    <div class="seg seg--season" id="season">
-      <button type="button" data-v="auto"><span class="emo">📅</span><span>Auto</span></button>
-      <button type="button" data-v="winter"><span class="emo">❄️</span><span>Winter</span></button>
-      <button type="button" data-v="spring"><span class="emo">🌸</span><span>Spring</span></button>
-      <button type="button" data-v="summer"><span class="emo">☀️</span><span>Summer</span></button>
-      <button type="button" data-v="autumn"><span class="emo">🍂</span><span>Autumn</span></button>
-    </div>
-  </section>
+  <nav class="tabs" id="tabs" role="tablist">
+    <button type="button" class="tab" role="tab" data-tab="climate" aria-selected="true" data-i18n="tabClimate">Clima</button>
+    <button type="button" class="tab" role="tab" data-tab="physics" aria-selected="false" data-i18n="tabPhysics">Física</button>
+    <button type="button" class="tab" role="tab" data-tab="events" aria-selected="false" data-i18n="tabEvents">Eventos</button>
+    <button type="button" class="tab" role="tab" data-tab="audio" aria-selected="false" data-i18n="tabAudio">Áudio</button>
+    <button type="button" class="tab" role="tab" data-tab="system" aria-selected="false" data-i18n="tabSystem">Sistema</button>
+  </nav>
 
-  <section>
-    <h3 class="label">Precipitation</h3>
-    <div class="seg" id="fall">
-      <button type="button" data-v="light"><svg width="18" height="18"><use href="#i-flake"/></svg><span>Light</span></button>
-      <button type="button" data-v="steady"><svg width="18" height="18"><use href="#i-cloud"/></svg><span>Moderate</span></button>
-      <button type="button" data-v="flurry"><svg width="18" height="18"><use href="#i-wind"/></svg><span>Heavy</span></button>
-    </div>
-  </section>
+  <!-- ABA 1: CLIMA -->
+  <div class="tab-pane active" data-pane="climate">
+    <section class="card">
+      <div class="row">
+        <h3 class="label" id="lblSeason">Estação</h3>
+        <span class="readout" id="seasonNow"></span>
+        <button class="mini-pill" id="hemisphereBtn" type="button">🌎 Sul</button>
+      </div>
+      <div class="seg seg--season" id="season">
+        <button type="button" data-v="auto"><span class="emo">📅</span><span data-i18n="seasonAuto">Auto</span></button>
+        <button type="button" data-v="winter"><span class="emo">❄️</span><span data-i18n="seasonWinter">Inverno</span></button>
+        <button type="button" data-v="spring"><span class="emo">🌸</span><span data-i18n="seasonSpring">Primavera</span></button>
+        <button type="button" data-v="summer"><span class="emo">☀️</span><span data-i18n="seasonSummer">Verão</span></button>
+        <button type="button" data-v="autumn"><span class="emo">🍂</span><span data-i18n="seasonAutumn">Outono</span></button>
+      </div>
+      <div class="row" style="margin-top:2px;">
+        <h3 class="label" id="lblSolar">Ciclo solar</h3>
+        <span class="readout" id="solarNow"></span>
+        <span class="readout" id="solarIntText">45%</span>
+      </div>
+      <div class="seg seg--season" id="solarMode">
+        <button type="button" data-v="auto"><span class="emo">🕒</span><span data-i18n="solarAuto">Auto</span></button>
+        <button type="button" data-v="dawn"><span class="emo">🌅</span><span data-i18n="solarDawn">Amanh.</span></button>
+        <button type="button" data-v="day"><span class="emo">🌤️</span><span data-i18n="solarDay">Dia</span></button>
+        <button type="button" data-v="sunset"><span class="emo">🌇</span><span data-i18n="solarSunset">Pôr Sol</span></button>
+        <button type="button" data-v="night"><span class="emo">🌙</span><span data-i18n="solarNight">Noite</span></button>
+      </div>
+      <div class="row">
+        <span class="readout" data-i18n="solarIntensityLabel">Filtro solar</span>
+        <input type="range" id="solarInt" class="range" min="0" max="1" step="0.05" value="0.45" style="flex:1;">
+      </div>
+    </section>
 
-  <section>
-    <div class="row">
-      <h3 class="label">Size · <span id="sizeSeason">winter</span></h3>
-      <span class="readout" id="sizeText">×1.0</span>
-    </div>
-    <input type="range" id="size" class="range" min="0.5" max="3" step="0.1" value="1" aria-label="Size of falling particles">
-  </section>
+    <section class="card">
+      <h3 class="label" id="lblPrecipitation">Precipitação</h3>
+      <div class="seg" id="fall">
+        <button type="button" data-v="light"><svg width="17" height="17"><use href="#i-flake"/></svg><span data-i18n="fallLight">Leve</span></button>
+        <button type="button" data-v="steady"><svg width="17" height="17"><use href="#i-cloud"/></svg><span data-i18n="fallSteady">Moderada</span></button>
+        <button type="button" data-v="flurry"><svg width="17" height="17"><use href="#i-wind"/></svg><span data-i18n="fallFlurry">Forte</span></button>
+      </div>
+      <div class="sliders">
+        <div>
+          <div class="row">
+            <h3 class="label"><span id="lblSize">Tamanho</span> · <span id="sizeSeason">Inverno</span></h3>
+            <span class="readout" id="sizeText">×1.0</span>
+          </div>
+          <input type="range" id="size" class="range" min="0.5" max="3" step="0.1" value="1">
+        </div>
+        <div>
+          <div class="row">
+            <h3 class="label" id="lblOpacity">Opacidade</h3>
+            <span class="readout" id="opacityText">100%</span>
+          </div>
+          <input type="range" id="opacity" class="range" min="0.3" max="1" step="0.05" value="1">
+        </div>
+      </div>
+    </section>
 
-  <section>
-    <h3 class="label">Storm</h3>
-    <div class="seg" id="storm">
-      <button type="button" data-k="rain"><span class="emo">🌧️</span><span>Rain</span></button>
-      <button type="button" data-k="lightning"><span class="emo">⚡</span><span>Lightning</span></button>
-      <button type="button" data-k="thunder"><span class="emo">🔊</span><span>Thunder</span></button>
-    </div>
-  </section>
-
-  <section>
-    <div class="row">
-      <h3 class="label">Screen surprise</h3>
-      <button class="throw-now" id="throwNow" type="button" title="Throw now">🎯 Throw now</button>
-    </div>
-    <div class="seg" id="throwEvery">
-      <button type="button" data-v="off"><span>Off</span></button>
-      <button type="button" data-v="rare"><span>Rarely</span></button>
-      <button type="button" data-v="sometimes"><span>Sometimes</span></button>
-      <button type="button" data-v="often"><span>Often</span></button>
-    </div>
-  </section>
-
-  <section>
-    <h3 class="label">Tool</h3>
-    <div class="tools" id="tools">
-      <button type="button" class="tool" data-v="glove">
-        <span class="tool__ico"><svg width="15" height="15"><use href="#i-mitten"/></svg></span>
-        <span class="tool__txt"><b>Glove</b><small>Sweep gently</small></span>
-      </button>
-      <button type="button" class="tool" data-v="shovel">
-        <span class="tool__ico"><svg width="15" height="15"><use href="#i-shovel"/></svg></span>
-        <span class="tool__txt"><b>Shovel</b><small>Clear it all</small></span>
-      </button>
-    </div>
-  </section>
-
-  <div class="toggles">
-    <label class="digger">
-      <span class="digger__ico">🚜</span>
-      <span class="tool__txt"><b>Mini excavator</b></span>
-      <input type="checkbox" id="digger" class="switch">
-    </label>
-    <label class="digger">
-      <span class="digger__ico digger__ico--tree">🌲</span>
-      <span class="tool__txt"><b>Trees</b></span>
-      <input type="checkbox" id="trees" class="switch">
-    </label>
+    <section class="card">
+      <h3 class="label" id="lblStorm">Tempestade</h3>
+      <div class="seg" id="storm">
+        <button type="button" data-k="rain"><span class="emo">🌧️</span><span data-i18n="stormRain">Chuva</span></button>
+        <button type="button" data-k="lightning"><span class="emo">⚡</span><span data-i18n="stormLightning">Raios</span></button>
+        <button type="button" data-k="thunder"><span class="emo">🔊</span><span data-i18n="stormThunder">Trovões</span></button>
+      </div>
+      <div class="row" style="margin-top:2px;">
+        <h3 class="label" id="lblSurprise">Surpresa na tela</h3>
+        <button class="throw-now" id="throwNow" type="button">🎯 Jogar agora</button>
+      </div>
+      <div class="seg" id="throwEvery">
+        <button type="button" data-v="off"><span data-i18n="throwOff">Desligado</span></button>
+        <button type="button" data-v="rare"><span data-i18n="throwRare">Raro</span></button>
+        <button type="button" data-v="sometimes"><span data-i18n="throwSometimes">Às vezes</span></button>
+        <button type="button" data-v="often"><span data-i18n="throwOften">Frequente</span></button>
+      </div>
+    </section>
   </div>
 
-  <section>
-    <div class="row">
-      <h3 class="label">Wind</h3>
-      <span class="readout" id="windText">Calm</span>
-      <button class="icon-btn icon-btn--sm" id="windReset" type="button" title="Reset wind">
-        <svg viewBox="0 0 16 16" width="11" height="11"><path d="M3.2 6.4A5 5 0 1 1 3 9.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M2.2 2.6v4.2h4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
-    </div>
-    <div class="pad" id="pad" tabindex="0" role="slider" aria-label="Wind direction and speed">
-      <svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMid meet">
-        <circle cx="100" cy="60" r="52" class="ring"/>
-        <circle cx="100" cy="60" r="34" class="ring ring--in"/>
-        <circle cx="100" cy="60" r="16" class="ring ring--in"/>
-        <path d="M100 4v112M44 60h112" class="axis"/>
-        <text x="100" y="15" class="dir">N</text>
-        <text x="100" y="112" class="dir">S</text>
-        <text x="152" y="64" class="dir">E</text>
-        <text x="48" y="64" class="dir">W</text>
-        <line x1="100" y1="60" x2="100" y2="60" class="arrow" id="arrow"/>
-        <circle cx="100" cy="60" r="7" class="knob" id="knob"/>
-      </svg>
-    </div>
-  </section>
+  <!-- ABA 2: FÍSICA -->
+  <div class="tab-pane" data-pane="physics">
+    <section class="card">
+      <h3 class="label" id="lblTool">Ferramenta de interação</h3>
+      <div class="tools" id="tools">
+        <button type="button" class="tool" data-v="glove">
+          <span class="tool__ico"><svg width="15" height="15"><use href="#i-mitten"/></svg></span>
+          <span class="tool__txt"><b data-i18n="toolGlove">Luva</b><small data-i18n="toolGloveDesc">Varrer suave</small></span>
+        </button>
+        <button type="button" class="tool" data-v="shovel">
+          <span class="tool__ico"><svg width="15" height="15"><use href="#i-shovel"/></svg></span>
+          <span class="tool__txt"><b data-i18n="toolShovel">Pá</b><small data-i18n="toolShovelDesc">Limpar tudo</small></span>
+        </button>
+      </div>
+      <p class="hint" id="hint">Arraste uma bola sobre outra e empilhe três para montar um boneco. <kbd>Ctrl</kbd> + mouse na neve para rolar.</p>
+    </section>
 
-  <button class="clear" id="clear" type="button"><svg width="15" height="15"><use href="#i-sparkles"/></svg>Clear</button>
-  <p class="status" id="status">Move the pointer across a snowdrift to sweep it.</p>
-  <p class="hint">Drag a snowball onto another one. Stack three to build a snowman. <kbd>Ctrl</kbd> + move the pointer through snow to roll a snowball.</p>
+    <section class="card">
+      <div class="row">
+        <h3 class="label" id="lblInertia">Inércia das janelas</h3>
+        <span class="readout" id="inertiaText">Realista</span>
+      </div>
+      <input type="range" id="inertia" class="range" min="0" max="2" step="0.1" value="1">
+      <p class="subhint" data-i18n="inertiaHint">Sacuda ou arraste uma janela rapidamente para fazer a neve escorregar e cair.</p>
+    </section>
 
-  <div class="foot">
-    <label class="check"><input type="checkbox" id="autostart">Start with Windows</label>
-    <button class="quit" id="quit" type="button">Quit</button>
+    <section class="card">
+      <div class="row">
+        <h3 class="label" id="lblWind">Vento</h3>
+        <span class="readout" id="windText">Calmo</span>
+        <button class="mini-pill" id="gustsBtn" type="button" aria-pressed="false">〰️ Rajadas</button>
+        <button class="icon-btn icon-btn--sm" id="windReset" type="button">
+          <svg viewBox="0 0 16 16" width="11" height="11"><path d="M3.2 6.4A5 5 0 1 1 3 9.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M2.2 2.6v4.2h4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+      <div class="pad" id="pad" tabindex="0" role="slider" aria-label="Direção e velocidade do vento">
+        <svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMid meet">
+          <circle cx="100" cy="60" r="52" class="ring"/>
+          <circle cx="100" cy="60" r="34" class="ring ring--in"/>
+          <circle cx="100" cy="60" r="16" class="ring ring--in"/>
+          <path d="M100 4v112M44 60h112" class="axis"/>
+          <text x="100" y="15" class="dir" id="dirN">N</text>
+          <text x="100" y="112" class="dir" id="dirS">S</text>
+          <text x="152" y="64" class="dir" id="dirE">L</text>
+          <text x="48" y="64" class="dir" id="dirW">O</text>
+          <line x1="100" y1="60" x2="100" y2="60" class="arrow" id="arrow"/>
+          <circle cx="100" cy="60" r="7" class="knob" id="knob"/>
+        </svg>
+      </div>
+    </section>
   </div>
+
+  <!-- ABA 3: EVENTOS -->
+  <div class="tab-pane" data-pane="events">
+    <div class="toggles">
+      <label class="digger">
+        <span class="digger__ico">🚜</span>
+        <span class="tool__txt"><b data-i18n="diggerLabel">Mini escavadeira</b></span>
+        <input type="checkbox" id="digger" class="switch">
+      </label>
+      <label class="digger">
+        <span class="digger__ico digger__ico--tree">🌲</span>
+        <span class="tool__txt"><b data-i18n="treesLabel">Árvores nas janelas</b></span>
+        <input type="checkbox" id="trees" class="switch">
+      </label>
+    </div>
+
+    <section class="card">
+      <div class="row">
+        <h3 class="label" id="lblDiggerMode">Ação da escavadeira</h3>
+      </div>
+      <div class="seg" id="diggerMode">
+        <button type="button" data-v="edge"><span data-i18n="diggerModeEdge">Despejar na borda</span></button>
+        <button type="button" data-v="ball"><span data-i18n="diggerModeBall">Formar bolas</span></button>
+      </div>
+    </section>
+
+    <section class="card">
+      <label class="switch-row">
+        <span class="switch-row__info">
+          <b data-i18n="birdsLabel">Pássaros nas janelas</b>
+          <small data-i18n="birdsDesc">Pousam nas janelas, bicam a neve e voam ao susto</small>
+        </span>
+        <input type="checkbox" id="birdsEnabled" class="switch">
+      </label>
+      <div class="row">
+        <span class="readout" data-i18n="birdsCountLabel">Máx. pássaros</span>
+        <input type="range" id="birdsCount" class="range" min="1" max="8" step="1" value="4" style="flex:1;">
+        <span class="readout" id="birdsCountText">4</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3 class="label" id="lblEvents">Eventos automáticos e manuais</h3>
+      <div class="event-row">
+        <span class="event-ico">🛷</span>
+        <div class="event-info"><b data-i18n="eventSanta">Trenó do Papai Noel</b><small data-i18n="eventSantaDesc">Cruza o topo da tela com rastro brilhante</small></div>
+        <button type="button" class="event-btn" data-trigger="santa" data-i18n="eventTriggerBtn">Ativar</button>
+        <input type="checkbox" id="evSanta" class="switch">
+      </div>
+      <div class="event-row">
+        <span class="event-ico">🚂</span>
+        <div class="event-info"><b data-i18n="eventTrain">Trem de Inverno</b><small data-i18n="eventTrainDesc">Percorre a barra de tarefas com fumaça</small></div>
+        <button type="button" class="event-btn" data-trigger="train" data-i18n="eventTriggerBtn">Ativar</button>
+        <input type="checkbox" id="evTrain" class="switch">
+      </div>
+      <div class="event-row">
+        <span class="event-ico">⛄</span>
+        <div class="event-info"><b data-i18n="eventYeti">Yeti Curioso</b><small data-i18n="eventYetiDesc">Visita bonecos de neve na sua área de trabalho</small></div>
+        <button type="button" class="event-btn" data-trigger="yeti" data-i18n="eventTriggerBtn">Ativar</button>
+        <input type="checkbox" id="evYeti" class="switch">
+      </div>
+    </section>
+
+    <section class="card">
+      <h3 class="label" id="lblDecor">Decoração interativa persistente</h3>
+      <label class="switch-row">
+        <span class="switch-row__info">
+          <b data-i18n="decorEnableLabel">Árvore de Natal / Sazonal</b>
+          <small data-i18n="decorEnableDesc">Arraste na tela e clique para alternar enfeites e luzes.</small>
+        </span>
+        <input type="checkbox" id="decorEnabled" class="switch">
+      </label>
+      <div class="decor-actions">
+        <button type="button" class="mini-pill" id="decorStyleBtn" data-i18n="decorStyleBtn">🎨 Alternar enfeites</button>
+        <button type="button" class="mini-pill" id="decorLightsBtn" aria-pressed="true" data-i18n="decorLightsBtn">💡 Luzes</button>
+        <button type="button" class="mini-pill" id="decorResetBtn" data-i18n="decorResetBtn">↺ Centralizar</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- ABA 4: ÁUDIO -->
+  <div class="tab-pane" data-pane="audio">
+    <section class="card">
+      <h3 class="label" id="lblAudio">Som ambiente natural (Soundscapes)</h3>
+      <button type="button" class="audio-mute" id="audioMuteBtn" aria-pressed="true">🔇 Som desativado</button>
+
+      <div class="audio-ch">
+        <div class="row">
+          <span class="audio-ch__title">🌧️ <span data-i18n="audioRainLabel">Chuva / tempestade</span></span>
+          <span class="readout" id="audioRainText">55%</span>
+        </div>
+        <input type="range" id="audioRain" class="range" min="0" max="1" step="0.05" value="0.55">
+      </div>
+
+      <div class="audio-ch">
+        <div class="row">
+          <span class="audio-ch__title">🌬️ <span data-i18n="audioWindLabel">Vento / brisa nas folhas</span></span>
+          <span class="readout" id="audioWindText">40%</span>
+        </div>
+        <input type="range" id="audioWind" class="range" min="0" max="1" step="0.05" value="0.4">
+      </div>
+
+      <div class="audio-ch">
+        <div class="row">
+          <span class="audio-ch__title">🔥 <span data-i18n="audioFireLabel">Lareira crepitando</span></span>
+          <span class="readout" id="audioFireText">45%</span>
+        </div>
+        <input type="range" id="audioFire" class="range" min="0" max="1" step="0.05" value="0.45">
+      </div>
+
+      <div class="audio-ch">
+        <div class="row">
+          <span class="audio-ch__title">🐦 <span data-i18n="audioBirdsLabel">Canto sutil de pássaros</span></span>
+          <span class="readout" id="audioBirdsText">40%</span>
+        </div>
+        <input type="range" id="audioBirds" class="range" min="0" max="1" step="0.05" value="0.4">
+      </div>
+
+      <p class="subhint" data-i18n="audioHint">Sintetizado localmente via Web Audio API. Pausa com fade-out suave em tela cheia ou economia de bateria.</p>
+    </section>
+  </div>
+
+  <!-- ABA 5: SISTEMA -->
+  <div class="tab-pane" data-pane="system">
+    <section class="card">
+      <h3 class="label" id="lblSmartPause">Pausa inteligente e desempenho</h3>
+      <label class="switch-row">
+        <span class="switch-row__info">
+          <b data-i18n="pauseFullscreenLabel">Pausar em tela cheia</b>
+          <small data-i18n="pauseFullscreenDesc">Suspende renderização em jogos, vídeos e apresentações</small>
+        </span>
+        <input type="checkbox" id="pauseFullscreen" class="switch">
+      </label>
+      <label class="switch-row">
+        <span class="switch-row__info">
+          <b data-i18n="pauseBatteryLabel">Pausar em economia de bateria</b>
+          <small data-i18n="pauseBatteryDesc">Suspende o loop quando o modo Economia do Windows estiver ativo</small>
+        </span>
+        <input type="checkbox" id="pauseBattery" class="switch">
+      </label>
+      <div class="badge-warn" id="batteryBadge">
+        <span>🔋</span>
+        <span data-i18n="batteryActiveBadge">Economia de bateria ativa no Windows</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <button class="clear" id="clear" type="button"><svg width="15" height="15"><use href="#i-sparkles"/></svg><span data-i18n="clearBtn">Limpar tela</span></button>
+      <div class="foot">
+        <label class="check"><input type="checkbox" id="autostart"><span data-i18n="autostartLabel">Iniciar com o Windows</span></label>
+        <button class="quit" id="quit" type="button" data-i18n="quitBtn">Sair</button>
+      </div>
+    </section>
+  </div>
+
+  <p class="status" id="status">Passe o cursor sobre a neve acumulada para varrer.</p>
 </div>
 
+<script src="i18n.js"></script>
 <script src="panel.js"></script>
 </body>
 </html>

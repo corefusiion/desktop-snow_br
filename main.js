@@ -1,9 +1,10 @@
-// Snejinka — Desktop Snow на работния плот на Windows.
-const { app, BrowserWindow, Tray, Menu, screen, ipcMain, nativeImage } = require('electron');
+// Snejinka — Neve interativa e clima sazonal na área de trabalho do Windows.
+const { app, BrowserWindow, Tray, Menu, screen, ipcMain, nativeImage, globalShortcut } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn, execFileSync } = require('child_process');
 const { makeIconPng } = require('./icon');
+const { t, resolveLang } = require('./i18n');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
@@ -11,14 +12,64 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
-const DEFAULTS = { paused: false, fall: 'steady', tool: 'glove', wind: { x: 0, y: 0 }, digger: true, trees: true, season: 'winter',
-  sizes: { winter: 1, spring: 1, summer: 1, autumn: 1 }, rain: false, lightning: false, thunder: false,
-  throwEvery: 'sometimes', firstRun: true };
-let settings = { ...DEFAULTS };
+const DEFAULTS = {
+  lang: 'pt-BR',
+  hemisphere: 'south',
+  paused: false,
+  fall: 'steady',
+  tool: 'glove',
+  wind: { x: 0, y: 0 },
+  gusts: false,
+  inertia: 1.0,
+  digger: true,
+  diggerMode: 'edge',
+  trees: true,
+  season: 'winter',
+  sizes: { winter: 1, spring: 1, summer: 1, autumn: 1 },
+  opacity: 1,
+  solar: { mode: 'auto', intensity: 0.45 },
+  audio: { muted: true, rain: 0.55, wind: 0.4, fire: 0.45, birds: 0.4 },
+  birds: { enabled: true, maxCount: 4 },
+  rain: false,
+  lightning: false,
+  thunder: false,
+  throwEvery: 'sometimes',
+  pauseOnFullscreen: true,
+  pauseOnBatterySaver: true,
+  events: { santa: true, train: true, yeti: true },
+  decor: { enabled: false, x: 0.86, y: 0.72, style: 0, lights: true },
+  firstRun: true,
+};
+
+let settings = {
+  ...DEFAULTS,
+  wind: { ...DEFAULTS.wind },
+  sizes: { ...DEFAULTS.sizes },
+  solar: { ...DEFAULTS.solar },
+  audio: { ...DEFAULTS.audio },
+  birds: { ...DEFAULTS.birds },
+  events: { ...DEFAULTS.events },
+  decor: { ...DEFAULTS.decor },
+};
 
 function loadSettings() {
-  try { settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch { }
+  try {
+    const raw = JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8'));
+    settings = {
+      ...DEFAULTS,
+      ...raw,
+      lang: resolveLang(raw.lang),
+      wind: { ...DEFAULTS.wind, ...(raw.wind || {}) },
+      sizes: { ...DEFAULTS.sizes, ...(raw.sizes || {}) },
+      solar: { ...DEFAULTS.solar, ...(raw.solar || {}) },
+      audio: { ...DEFAULTS.audio, ...(raw.audio || {}) },
+      birds: { ...DEFAULTS.birds, ...(raw.birds || {}) },
+      events: { ...DEFAULTS.events, ...(raw.events || {}) },
+      decor: { ...DEFAULTS.decor, ...(raw.decor || {}) },
+    };
+  } catch { }
 }
+
 let saveTimer = null;
 function saveSettings() {
   clearTimeout(saveTimer);
@@ -27,13 +78,15 @@ function saveSettings() {
   }, 300);
 }
 
-let overlays = []; // { win, display }
+let overlays = []; // { win, display, suspended }
 let panel = null;
 let tray = null;
 let helper = null;
 let lastState = null;
+let batterySaver = false;
+let cursorTimer = null;
 
-// ---------- Помощник (C#) ----------
+// ---------- Helper Nativo (C#) ----------
 function helperPath() {
   const dir = app.isPackaged ? path.join(process.resourcesPath, 'helper') : path.join(__dirname, 'helper');
   const exe = path.join(dir, 'snejinka-helper.exe');
@@ -60,51 +113,85 @@ function startHelper() {
   helper.on('exit', () => { helper = null; if (!app.isQuitting) setTimeout(startHelper, 1000); });
 }
 
-function toDip(l, t, r, b) {
-  // физически пиксели → DIP (отчита мащаба на всеки екран)
-  const a = screen.screenToDipPoint({ x: l, y: t });
+function toDip(l, tY, r, b) {
+  const a = screen.screenToDipPoint({ x: l, y: tY });
   const z = screen.screenToDipPoint({ x: r, y: b });
   return [a.x, a.y, z.x, z.y];
+}
+
+function updateCursorPump() {
+  const allSuspended = overlays.length === 0 || overlays.every(o => o.suspended);
+  if (allSuspended && cursorTimer) {
+    clearInterval(cursorTimer);
+    cursorTimer = null;
+  } else if (!allSuspended && !cursorTimer) {
+    cursorTimer = setInterval(() => {
+      const p = screen.getCursorScreenPoint();
+      for (const o of overlays) {
+        if (o.win.isDestroyed() || o.suspended) continue;
+        const d = o.display.bounds;
+        o.win.webContents.send('cursor', { x: p.x - d.x, y: p.y - d.y });
+      }
+    }, 16);
+  }
 }
 
 function onHelperLine(line) {
   let s;
   try { s = JSON.parse(line); } catch { return; }
-  const wins = s.w.map(([id, l, t, r, b, tb]) => {
-    const [L, T, R, B] = toDip(l, t, r, b);
-    return { id: String(id), l: L, t: T, r: R, b: B, tb: !!tb };
-  });
+
+  const prevBs = batterySaver;
+  batterySaver = !!s.bs;
   const fsRect = s.fs ? toDip(...s.fs) : null;
-  lastState = { wins, ctrl: !!s.k, lmb: !!s.m, fs: fsRect };
-  if (process.env.SNOW_DEBUG && !onHelperLine.logged) {
-    onHelperLine.logged = true;
-    console.log('raw', JSON.stringify(s.w), 'dip', JSON.stringify(wins), 'displays', JSON.stringify(screen.getAllDisplays().map(d => [d.bounds, d.scaleFactor])));
+  const globalPaused = !!settings.paused || (!!settings.pauseOnBatterySaver && batterySaver);
+
+  let wins = null;
+  if (!globalPaused) {
+    wins = s.w.map(item => {
+      const [id, l, tY, r, b, tb, vx = 0, vy = 0, ax = 0, ay = 0] = item;
+      const [L, T, R, B] = toDip(l, tY, r, b);
+      let sf = 1;
+      if (vx || vy || ax || ay) {
+        sf = screen.getDisplayNearestPoint({ x: Math.round(L), y: Math.round(T) }).scaleFactor || 1;
+      }
+      return {
+        id: String(id), l: L, t: T, r: R, b: B, tb: !!tb,
+        vx: vx / sf, vy: vy / sf, ax: ax / sf, ay: ay / sf,
+      };
+    });
   }
+
+  lastState = { wins: wins || [], ctrl: !!s.k, lmb: !!s.m, fs: fsRect, bs: batterySaver };
+  if (prevBs !== batterySaver) {
+    updateTrayMenu();
+    if (panel && !panel.isDestroyed()) panel.webContents.send('settings', panelSettings());
+  }
+
   for (const o of overlays) {
     if (o.win.isDestroyed()) continue;
     const d = o.display.bounds;
+    const inFullscreen = !!(fsRect && fsRect[0] <= d.x + 2 && fsRect[1] <= d.y + 2 && fsRect[2] >= d.x + d.width - 2 && fsRect[3] >= d.y + d.height - 2);
+    const shouldSuspend = globalPaused || (!!settings.pauseOnFullscreen && inFullscreen);
+    const wasSuspended = !!o.suspended;
+    o.suspended = shouldSuspend;
+
+    if (shouldSuspend && wasSuspended) continue;
+
     o.win.webContents.send('state', {
-      wins: wins.map(w => ({ id: w.id, l: w.l - d.x, t: w.t - d.y, r: w.r - d.x, b: w.b - d.y, tb: w.tb })),
-      ctrl: lastState.ctrl,
-      lmb: lastState.lmb,
-      fs: !!(fsRect && fsRect[0] <= d.x + 2 && fsRect[1] <= d.y + 2 && fsRect[2] >= d.x + d.width - 2 && fsRect[3] >= d.y + d.height - 2),
+      wins: shouldSuspend ? [] : wins.map(w => ({
+        id: w.id, l: w.l - d.x, t: w.t - d.y, r: w.r - d.x, b: w.b - d.y, tb: w.tb,
+        vx: w.vx, vy: w.vy, ax: w.ax, ay: w.ay,
+      })),
+      ctrl: shouldSuspend ? false : lastState.ctrl,
+      lmb: shouldSuspend ? false : lastState.lmb,
+      fs: inFullscreen,
+      bs: batterySaver,
     });
   }
+  updateCursorPump();
 }
 
-// ---------- Курсор (60 пъти/сек) ----------
-function startCursorPump() {
-  setInterval(() => {
-    const p = screen.getCursorScreenPoint();
-    for (const o of overlays) {
-      if (o.win.isDestroyed()) continue;
-      const d = o.display.bounds;
-      o.win.webContents.send('cursor', { x: p.x - d.x, y: p.y - d.y });
-    }
-  }, 16);
-}
-
-// ---------- Слоеве със сняг ----------
+// ---------- Camadas de Overlay ----------
 function createOverlays() {
   for (const o of overlays) if (!o.win.isDestroyed()) o.win.destroy();
   overlays = screen.getAllDisplays().map(display => {
@@ -114,10 +201,10 @@ function createOverlays() {
       transparent: true, frame: false, resizable: false, movable: false,
       skipTaskbar: true, focusable: false, hasShadow: false, show: false,
       alwaysOnTop: true, fullscreenable: false, thickFrame: false,
-      backgroundColor: '#00000000', title: 'Snejinka — Desktop Snow',
+      backgroundColor: '#00000000', title: t(settings.lang, 'appTitle'),
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false,
-        autoplayPolicy: 'no-user-gesture-required', // за звука на гръмотевиците
+        autoplayPolicy: 'no-user-gesture-required',
       },
     });
     win.setAlwaysOnTop(true, 'screen-saver');
@@ -132,16 +219,18 @@ function createOverlays() {
       win.webContents.send('settings', settings);
       win.showInactive();
     });
-    return { win, display };
+    return { win, display, suspended: false };
   });
+  updateCursorPump();
 }
 
-// ---------- Панел с настройки ----------
+// ---------- Painel de Configurações ----------
+const PANEL_WIDTH = 376;
 function createPanel() {
   panel = new BrowserWindow({
-    width: 316, height: 720, show: false, frame: false, resizable: false,
+    width: PANEL_WIDTH, height: 640, show: false, frame: false, resizable: false,
     transparent: true, skipTaskbar: true, alwaysOnTop: true, fullscreenable: false,
-    backgroundColor: '#00000000', title: 'Snejinka',
+    backgroundColor: '#00000000', title: t(settings.lang, 'panelTitle'),
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
   panel.setAlwaysOnTop(true, 'pop-up-menu');
@@ -152,19 +241,21 @@ function createPanel() {
     panel.hide();
   });
   panel.webContents.on('did-finish-load', () => panel.webContents.send('settings', panelSettings()));
-  panel.on('will-move', () => { panelMoved = true; }); // потребителят го влачи за заглавието
+  panel.on('will-move', () => { panelMoved = true; });
 }
 
-let panelContentH = 640;   // височината на съдържанието, панелът я съобщава сам
+let panelContentH = 580;
 let panelHiddenAt = 0;
 let panelAnchor = null;
 
 function panelSettings() {
-  return { ...settings, autostart: app.getLoginItemSettings(loginOpts()).openAtLogin };
+  return {
+    ...settings,
+    autostart: app.getLoginItemSettings(loginOpts()).openAtLogin,
+    batterySaver,
+  };
 }
 
-// Къде да се появи панелът: до иконата в трея, а ако Windows не казва къде е тя
-// (например когато е скрита под стрелката ^), до курсора.
 function placePanel() {
   let a = panelAnchor;
   if (!a) {
@@ -176,12 +267,12 @@ function placePanel() {
   }
   const disp = screen.getDisplayNearestPoint({ x: Math.round(a.x), y: Math.round(a.y) });
   const wa = disp.workArea;
-  const pw = 316;
+  const pw = PANEL_WIDTH;
   const ph = Math.max(200, Math.min(panelContentH, wa.height - 16));
   let x = Math.round(a.x - pw / 2);
   let y;
-  if (a.y >= wa.y + wa.height - 4) y = wa.y + wa.height - ph - 8;   // лента долу
-  else if (a.y + a.h <= wa.y + 4) y = wa.y + 8;                       // лента горе
+  if (a.y >= wa.y + wa.height - 4) y = wa.y + wa.height - ph - 8;
+  else if (a.y + a.h <= wa.y + 4) y = wa.y + 8;
   else y = Math.round(a.y - ph - 8);
   x = Math.max(wa.x + 8, Math.min(x, wa.x + wa.width - pw - 8));
   y = Math.max(wa.y + 8, Math.min(y, wa.y + wa.height - ph - 8));
@@ -190,7 +281,7 @@ function placePanel() {
 
 function togglePanel() {
   if (panel.isVisible()) { panel.hide(); return; }
-  if (Date.now() - panelHiddenAt < 250) return; // кликът по иконата току-що го скри
+  if (Date.now() - panelHiddenAt < 250) return;
   panelAnchor = null;
   panelMoved = false;
   placePanel();
@@ -200,8 +291,15 @@ function togglePanel() {
 }
 
 function broadcast() {
-  for (const o of overlays) if (!o.win.isDestroyed()) o.win.webContents.send('settings', settings);
+  const globalPaused = !!settings.paused || (!!settings.pauseOnBatterySaver && batterySaver);
+  for (const o of overlays) {
+    if (o.win.isDestroyed()) continue;
+    o.suspended = globalPaused;
+    o.win.setTitle(t(settings.lang, 'appTitle'));
+    o.win.webContents.send('settings', settings);
+  }
   if (panel && !panel.isDestroyed()) panel.webContents.send('settings', panelSettings());
+  updateCursorPump();
   updateTrayMenu();
   saveSettings();
 }
@@ -210,22 +308,59 @@ function loginOpts() {
   return app.isPackaged ? {} : { path: process.execPath, args: [path.resolve(__dirname)] };
 }
 
-// ---------- Трей ----------
+// ---------- Bandeja do Sistema (Tray) ----------
 function updateTrayMenu() {
   if (!tray) return;
-  tray.setToolTip(settings.paused ? 'Snejinka — paused' : 'Snejinka — snowing');
+  const lang = resolveLang(settings.lang);
+  const pausedByBattery = !settings.paused && settings.pauseOnBatterySaver && batterySaver;
+  const tipKey = settings.paused ? 'trayPaused' : pausedByBattery ? 'trayBatteryPaused' : 'traySnowing';
+  tray.setToolTip(t(lang, tipKey));
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Settings…', click: () => togglePanel() },
-    { label: settings.paused ? 'Resume snow' : 'Pause', click: () => { settings.paused = !settings.paused; broadcast(); } },
-    { label: 'Clear snow', click: () => clearAll() },
-    { label: 'Throw a surprise', click: () => throwNow() },
+    { label: t(lang, 'traySettings'), click: () => togglePanel() },
+    {
+      label: t(lang, settings.paused ? 'trayResume' : 'trayPause'),
+      accelerator: 'CommandOrControl+Alt+S',
+      click: () => { settings.paused = !settings.paused; broadcast(); },
+    },
+    { label: t(lang, 'trayClear'), accelerator: 'CommandOrControl+Alt+C', click: () => clearAll() },
+    { label: t(lang, 'trayThrow'), accelerator: 'CommandOrControl+Alt+T', click: () => throwNow() },
+    {
+      label: t(lang, 'trayEvents'),
+      submenu: [
+        { label: t(lang, 'eventSanta'), click: () => triggerEvent('santa') },
+        { label: t(lang, 'eventTrain'), click: () => triggerEvent('train') },
+        { label: t(lang, 'eventYeti'), click: () => triggerEvent('yeti') },
+      ],
+    },
     { type: 'separator' },
-    { label: 'Quit', click: () => { app.isQuitting = true; app.quit(); } },
+    {
+      label: t(lang, 'trayLanguage'),
+      submenu: [
+        {
+          label: 'Português (Brasil)',
+          type: 'radio',
+          checked: lang === 'pt-BR',
+          click: () => { settings.lang = 'pt-BR'; broadcast(); },
+        },
+        {
+          label: 'English',
+          type: 'radio',
+          checked: lang === 'en',
+          click: () => { settings.lang = 'en'; broadcast(); },
+        },
+      ],
+    },
+    { type: 'separator' },
+    { label: t(lang, 'trayQuit'), click: () => { app.isQuitting = true; app.quit(); } },
   ]));
 }
 
 function throwNow() {
   for (const o of overlays) if (!o.win.isDestroyed()) o.win.webContents.send('throw');
+}
+
+function triggerEvent(kind) {
+  for (const o of overlays) if (!o.win.isDestroyed()) o.win.webContents.send('event', kind);
 }
 
 function clearAll() {
@@ -234,15 +369,31 @@ function clearAll() {
 
 // ---------- IPC ----------
 ipcMain.on('set', (_e, patch) => {
+  if (!patch || typeof patch !== 'object') return;
   if ('autostart' in patch) {
     app.setLoginItemSettings({ openAtLogin: !!patch.autostart, ...loginOpts() });
     delete patch.autostart;
   }
-  settings = { ...settings, ...patch };
+  if ('lang' in patch) patch.lang = resolveLang(patch.lang);
+  settings = {
+    ...settings,
+    ...patch,
+    wind: patch.wind ? { ...settings.wind, ...patch.wind } : settings.wind,
+    sizes: patch.sizes ? { ...settings.sizes, ...patch.sizes } : settings.sizes,
+    solar: patch.solar ? { ...settings.solar, ...patch.solar } : settings.solar,
+    audio: patch.audio ? { ...settings.audio, ...patch.audio } : settings.audio,
+    birds: patch.birds ? { ...settings.birds, ...patch.birds } : settings.birds,
+    events: patch.events ? { ...settings.events, ...patch.events } : settings.events,
+    decor: patch.decor ? { ...settings.decor, ...patch.decor } : settings.decor,
+  };
   broadcast();
 });
 ipcMain.on('clear', () => clearAll());
 ipcMain.on('throw-now', () => { if (panel) panel.hide(); setTimeout(throwNow, 150); });
+ipcMain.on('trigger-event', (_e, kind) => {
+  if (panel) panel.hide();
+  setTimeout(() => triggerEvent(kind), 150);
+});
 ipcMain.on('mouse', (e, want) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(!want);
@@ -257,7 +408,18 @@ ipcMain.on('panel-height', (_e, h) => {
 let panelMoved = false;
 ipcMain.on('status', (_e, text) => panel && !panel.isDestroyed() && panel.webContents.send('status', text));
 
-// ---------- Старт ----------
+function registerShortcuts() {
+  const shortcuts = [
+    ['CommandOrControl+Alt+S', () => { settings.paused = !settings.paused; broadcast(); }],
+    ['CommandOrControl+Alt+C', () => clearAll()],
+    ['CommandOrControl+Alt+T', () => throwNow()],
+  ];
+  for (const [accel, fn] of shortcuts) {
+    try { globalShortcut.register(accel, fn); } catch { }
+  }
+}
+
+// ---------- Inicialização ----------
 app.whenReady().then(() => {
   app.setAppUserModelId('bg.snejinka.app');
   loadSettings();
@@ -271,7 +433,8 @@ app.whenReady().then(() => {
   createOverlays();
   createPanel();
   startHelper();
-  startCursorPump();
+  updateCursorPump();
+  registerShortcuts();
 
   screen.on('display-added', createOverlays);
   screen.on('display-removed', createOverlays);
@@ -282,12 +445,13 @@ app.whenReady().then(() => {
     saveSettings();
     tray.displayBalloon({
       iconType: 'info',
-      title: 'Snejinka is snowing',
-      content: 'Snow settles on windows. Sweep it with the pointer, or hold Ctrl to roll a snowball. Open settings from this tray icon.',
+      title: t(settings.lang, 'balloonTitle'),
+      content: t(settings.lang, 'balloonContent'),
     });
   }
 });
 
 app.on('second-instance', () => togglePanel());
 app.on('before-quit', () => { app.isQuitting = true; if (helper) helper.kill(); });
-app.on('window-all-closed', () => { /* живеем в трея */ });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); });
+app.on('window-all-closed', () => { /* permanece ativo na bandeja */ });
