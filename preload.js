@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('snow', {
   on: (channel, fn) => {
-    if (['state', 'cursor', 'settings', 'clear', 'status', 'throw', 'event'].includes(channel)) {
+    if (['state', 'cursor', 'settings', 'clear', 'status', 'event', 'spawn-digger'].includes(channel)) {
       ipcRenderer.on(channel, (_e, data) => fn(data));
     }
   },
@@ -13,6 +13,6 @@ contextBridge.exposeInMainWorld('snow', {
   status: text => ipcRenderer.send('status', text),
   mouse: want => ipcRenderer.send('mouse', !!want),
   panelHeight: h => ipcRenderer.send('panel-height', h),
-  throwNow: () => ipcRenderer.send('throw-now'),
   triggerEvent: kind => ipcRenderer.send('trigger-event', kind),
+  spawnDigger: () => ipcRenderer.send('spawn-digger'),
 });

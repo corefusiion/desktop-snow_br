@@ -11,6 +11,7 @@ let s = {
   wind: { x: 0, y: 0 },
   gusts: false,
   inertia: 1.0,
+  windowBend: true,
   diggerMode: 'edge',
   opacity: 1,
   solar: { mode: 'auto', intensity: 0.45 },
@@ -70,9 +71,6 @@ function applyLocale() {
   $('lblOpacity').textContent = tr('opacityLabel');
   $('opacity').setAttribute('aria-label', tr('opacityAria'));
   $('lblStorm').textContent = tr('stormLabel');
-  $('lblSurprise').textContent = tr('surpriseLabel');
-  $('throwNow').textContent = tr('throwNow');
-  $('throwNow').title = tr('throwNowTitle');
   $('lblTool').textContent = tr('toolLabel');
   $('lblInertia').textContent = tr('inertiaLabel');
   $('inertia').setAttribute('aria-label', tr('inertiaAria'));
@@ -172,8 +170,7 @@ function render() {
   $('inertiaText').textContent = inVal <= 0.05 ? tr('inertiaOff') : inVal < 1.35 ? tr('inertiaNormal') : tr('inertiaStrong');
 
   for (const b of $('storm').children) b.setAttribute('aria-pressed', String(!!s[b.dataset.k]));
-  const te = s.throwEvery || 'sometimes';
-  for (const b of $('throwEvery').children) b.setAttribute('aria-pressed', String(b.dataset.v === te));
+  $('windowBend').checked = s.windowBend !== false;
   $('gustsBtn').setAttribute('aria-pressed', String(!!s.gusts));
 
   const ev = s.events || {};
@@ -259,9 +256,9 @@ $('clear').addEventListener('click', () => {
 });
 $('autostart').addEventListener('change', e => set({ autostart: e.target.checked }));
 $('digger').addEventListener('change', e => set({ digger: e.target.checked }));
+$('diggerSpawnBtn').addEventListener('click', () => window.snow.spawnDigger());
+$('windowBend').addEventListener('change', e => set({ windowBend: e.target.checked }));
 $('trees').addEventListener('change', e => set({ trees: e.target.checked }));
-$('throwEvery').addEventListener('click', e => { const b = e.target.closest('button'); if (b) set({ throwEvery: b.dataset.v }); });
-$('throwNow').addEventListener('click', () => window.snow.throwNow());
 $('storm').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (b) set({ [b.dataset.k]: !s[b.dataset.k] });

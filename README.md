@@ -9,18 +9,18 @@
 ## Principais Funcionalidades
 
 - **Design Moderno (Windows 11 / Vidro Fosco) em 5 Abas:**
-  - **Clima:** Estação (`Auto`, `Inverno`, `Primavera`, `Verão`, `Outono`), suporte a **Hemisfério Sul (Brasil) / Norte**, **Ciclo Solar Dinâmico** (`Auto` pelo relógio ou fixo em `Amanhecer`, `Dia`, `Pôr do Sol`, `Noite`) com filtro de intensidade, precipitação, tamanho por estação, opacidade (`30%–100%`), tempestade (chuva, raios e trovões) e surpresa na tela.
-  - **Física:** Ferramentas (**Luva** e **Pá**), controle de **Inércia das Janelas** e radar radial de **Vento + Rajadas naturais**.
+  - **Clima:** Estação (`Auto`, `Inverno`, `Primavera`, `Verão`, `Outono`), suporte a **Hemisfério Sul (Brasil) / Norte**, **Ciclo Solar Dinâmico** (`Auto` pelo relógio ou fixo em `Amanhecer`, `Dia`, `Pôr do Sol`, `Noite`) com filtro de intensidade, precipitação, tamanho por estação, opacidade (`30%–100%`) e tempestade (chuva, raios e trovões).
+  - **Física:** Ferramentas (**Luva** e **Pá**), controle de **Inércia das Janelas**, **Guias que inclinam** com o peso da neve e radar radial de **Vento + Rajadas naturais**.
   - **Eventos:** **Escavadeira articulada** (com modo de despejar pela borda ou formar bolas), árvores nas janelas, **Micro Pássaros Interativos** (`1–8`), **Trenó do Papai Noel**, **Trem de Inverno**, **Yeti Curioso** e **Decoração Interativa Persistente**.
   - **Áudio:** **Mixer de Soundscapes Naturais** (100% procedural via Web Audio API, sem arquivos externos pesados) com botão geral de Mudo e volumes independentes para **Chuva / tempestade**, **Vento / brisa**, **Lareira crepitando** e **Canto sutil de pássaros**.
   - **Sistema:** **Pausa Inteligente** (tela cheia e economia de bateria com fade-out suave do áudio), limpeza da tela, inicialização com o Windows e seletor de idioma (**PT-BR padrão** e **EN**).
 - **Física Realista de Inércia (Shake & Drag):**
   - O utilitário nativo em C# calcula velocidade e aceleração das janelas em tempo real. Ao arrastar ou sacudir uma janela rapidamente, a neve acumulada escorrega lateralmente pela borda e se desprende em queda livre.
 - **Escavadeira Articulada e Chuva com Respingos:**
-  - A mini escavadeira possui esteiras animadas, cabine com farol iluminando a neve, montinho acumulado à frente da lâmina, braço hidráulico e caçamba articulada que levanta e despeja a neve para fora da borda em cascata.
+  - A retroescavadeira possui esteiras animadas, cabine com farol iluminando a neve, montinho acumulado à frente da lâmina, braço hidráulico e caçamba articulada que **desce, cava a neve de verdade (a caçamba enche), levanta carregada e despeja** em cascata — podendo ser arrastada e posicionada em cima de qualquer guia de janela.
   - Gotas de chuva geram micro-arcos e anéis de respingos ao atingir bordas de janelas e a barra de tarefas.
-- **Micro Pássaros nas Janelas:**
-  - Entram voando pelas bordas, pousam nas janelas e barra de tarefas como poleiros, dão pulinhos, olham ao redor, bicam a neve e voam assustados se o cursor se aproximar rápido ou se a janela se mover.
+- **Micro Pássaros nas Janelas e Pastas:**
+  - Entram voando pelas bordas, pousam nas janelas, barra de tarefas e **pastas do desktop** como poleiros, dão pulinhos, olham ao redor, bicam a neve e voam assustados se o cursor se aproximar rápido ou se a janela/pasta se mover.
 - **Pausa Inteligente e Baixo Consumo:**
   - Detecta janelas em tela cheia (exclusivo ou borderless) no monitor ativo e o modo **Economia de Bateria do Windows**, suspendendo o loop de renderização (`requestAnimationFrame`), o envio de cursor e aplicando *fade-out* no áudio ambiente.
   - Reutilização de partículas e entidades via **Object Pooling**.
@@ -36,9 +36,9 @@
 | **`Ctrl` + mover o mouse** na neve | Cria e rola uma bola de neve para aumentá-la |
 | **Arrastar bola de neve** | Move ou empilha em outra bola (3 bolas = boneco com cartola e cachecol) |
 | **Arrastar / clicar na árvore decorativa** | Reposiciona na área de trabalho (salvo) ou alterna enfeites |
+| **Arrastar a retroescavadeira e soltar numa guia** | Posiciona a retroescavadeira sobre a janela para cavar a neve da guia |
 | **`Ctrl + Alt + S`** | Pausa ou retoma a simulação (atalho global) |
 | **`Ctrl + Alt + C`** | Limpa toda a tela (atalho global) |
-| **`Ctrl + Alt + T`** | Dispara uma surpresa na tela imediatamente (atalho global) |
 | **`Esc`** (com painel aberto) | Fecha o painel de configurações |
 
 ---
@@ -51,6 +51,8 @@ Os binários para **Windows x64** são compilados automaticamente via **GitHub A
 - **Versão Portátil:** `Snejinka-Portable-*.exe` (execute direto, sem instalar)
 
 Baixe na página de [Releases do repositório](https://github.com/corefusiion/desktop-snow_br/releases/latest) ou na aba **Actions** do GitHub.
+
+A partir da próxima Release, o workflow também publica um `SHA256SUMS.txt` com os hashes dos binários. Se o antivírus/EDR corporativo sinalizar o executável, consulte [Assinatura Digital, Antivírus e Whitelist](docs/ANTIVIRUS.md) para os procedimentos de exceção e falso positivo.
 
 ---
 

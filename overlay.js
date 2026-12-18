@@ -44,12 +44,12 @@ function seasonByDate(d = new Date(), hemi = settings.hemisphere) {
 // ---------- Състояние ----------
 let settings = {
   lang: 'pt-BR', hemisphere: 'south', paused: false, fall: 'steady', tool: 'glove',
-  wind: { x: 0, y: 0 }, gusts: false, inertia: 1.0, digger: true, diggerMode: 'edge', trees: true, season: 'winter',
+  wind: { x: 0, y: 0 }, gusts: false, inertia: 1.0, windowBend: true, digger: true, diggerMode: 'edge', trees: true, season: 'winter',
   sizes: { winter: 1, spring: 1, summer: 1, autumn: 1 }, opacity: 1,
   solar: { mode: 'auto', intensity: 0.45 },
   audio: { muted: true, rain: 0.55, wind: 0.4, fire: 0.45, birds: 0.4 },
   birds: { enabled: true, maxCount: 4 },
-  rain: false, lightning: false, thunder: false, throwEvery: 'sometimes',
+  rain: false, lightning: false, thunder: false,
   pauseOnFullscreen: true, pauseOnBatterySaver: true,
   events: { santa: true, train: true, yeti: true },
   decor: { enabled: false, x: 0.86, y: 0.72, style: 0, lights: true },
@@ -58,6 +58,7 @@ let windNow = { x: 0, y: 0 };
 const PRIMARY = new URLSearchParams(location.search).get('primary') === '1'; // само основният екран пуска звук
 let season = 'winter';
 let wins = [];
+let desktopIcons = [];
 let ctrl = false, fullscreen = false, batterySaver = false;
 const cur = { x: -1e4, y: -1e4, px: -1e4, py: -1e4, vx: 0, vy: 0, has: false };
 const mouse = { x: 0, y: 0, vx: 0, vy: 0 };
@@ -77,7 +78,6 @@ let lastStatus = 0;
 
 // Object pools за избягване на алокации в цикъла
 const bitsPool = [];
-const sprayPool = [];
 const splashPool = [];
 const fxPool = [];
 const birdPool = [];
@@ -134,6 +134,7 @@ window.snow.on('cursor', p => { cur.x = p.x; cur.y = p.y; cur.has = true; });
 window.snow.on('clear', () => clearAll());
 window.snow.on('state', s => {
   wins = s.wins || [];
+  desktopIcons = s.icons || [];
   ctrl = !!s.ctrl;
   fullscreen = !!s.fs;
   if (s.bs !== undefined) batterySaver = !!s.bs;
@@ -187,8 +188,79 @@ function makePile(w) {
   return {
     id: w.id, l: w.l, t: w.t, r: w.r, b: w.b, tb: w.tb, n,
     vx: w.vx || 0, vy: w.vy || 0, ax: w.ax || 0, ay: w.ay || 0,
+    tilt: 0, tiltVel: 0, sag: 0, sagVel: 0,
     h: new Float32Array(n), s: slopes(n), vis: new Uint8Array(n), dirty: false, z: 0, catches: false,
   };
+}
+
+function ledgeOffset(p, x) {
+  if (!p || p.tb || settings.windowBend === false) return 0;
+  const w = Math.max(1, p.r - p.l);
+  const u = Math.max(0, Math.min(1, (x - p.l) / w));
+  const arch = 4 * u * (1 - u);
+  return (p.sag || 0) * arch + (p.tilt || 0) * (u - 0.5);
+}
+
+function ledgeSlope(p, x) {
+  if (!p || p.tb || settings.windowBend === false) return 0;
+  const w = Math.max(1, p.r - p.l);
+  const u = Math.max(0, Math.min(1, (x - p.l) / w));
+  return ((p.sag || 0) * (4 - 8 * u) + (p.tilt || 0)) / w;
+}
+
+function updateWindowBend(p, k) {
+  if (p.tb || settings.windowBend === false || p.n < 8) {
+    p.sag *= 0.8; p.tilt *= 0.8; p.sagVel = 0; p.tiltVel = 0;
+    return;
+  }
+  const mid = p.n >> 1;
+  let leftMass = 0, rightMass = 0, visCount = 0;
+  for (let i = 0; i < p.n; i++) {
+    if (!p.vis[i]) continue;
+    visCount++;
+    if (i < mid) leftMass += p.h[i];
+    else rightMass += p.h[i];
+  }
+  const avg = visCount ? (leftMass + rightMass) / visCount : 0;
+  const diff = visCount ? (rightMass - leftMass) / visCount : 0;
+  const targetSag = avg > 4.5 ? Math.min(8.5, (avg - 4.5) * 0.48) : 0;
+  const targetTilt = (avg > 3.5 || Math.abs(diff) > 2.5)
+    ? Math.max(-11, Math.min(11, diff * 0.85))
+    : 0;
+
+  const damp = Math.pow(0.84, k);
+  p.sagVel = (p.sagVel + (targetSag - p.sag) * 0.08 * k) * damp;
+  p.sag += p.sagVel * k;
+  p.tiltVel = (p.tiltVel + (targetTilt - p.tilt) * 0.08 * k) * damp;
+  p.tilt += p.tiltVel * k;
+
+  // Escorregamento gravitacional suave quando a guia inclina muito para um lado
+  if (Math.abs(p.tilt) > 3.4) {
+    const dir = p.tilt > 0 ? 1 : -1;
+    const slip = Math.min(0.06, (Math.abs(p.tilt) - 3.4) * 0.008) * k;
+    if (dir > 0) {
+      for (let i = p.n - 1; i >= 0; i--) {
+        if (!p.vis[i] || p.h[i] < 1.2) continue;
+        const m = p.h[i] * slip;
+        p.h[i] -= m;
+        if (i < p.n - 1) p.h[i + 1] += m;
+        else if (Math.random() < 0.12 && bits.length < MAX_BITS) {
+          addBit(p.r + 1, p.t + ledgeOffset(p, p.r) - p.h[i] * 0.4, rand(0.5, 1.5), 0.2, rand(1.1, 2.0));
+        }
+      }
+    } else {
+      for (let i = 0; i < p.n; i++) {
+        if (!p.vis[i] || p.h[i] < 1.2) continue;
+        const m = p.h[i] * slip;
+        p.h[i] -= m;
+        if (i > 0) p.h[i - 1] += m;
+        else if (Math.random() < 0.12 && bits.length < MAX_BITS) {
+          addBit(p.l - 1, p.t + ledgeOffset(p, p.l) - p.h[i] * 0.4, -rand(0.5, 1.5), 0.2, rand(1.1, 2.0));
+        }
+      }
+    }
+    p.dirty = true;
+  }
 }
 
 function resizePile(p, w) {
@@ -319,7 +391,7 @@ function surfaceHit(x, y0, y1) {
     if (x < p.l || x >= p.r) continue;
     const i = colAt(p, x);
     if (i < 0 || i >= p.n || !p.vis[i]) continue;
-    const s = p.t - p.h[i];
+    const s = p.t + ledgeOffset(p, x) - p.h[i];
     if (y0 <= s + 0.5 && y1 >= s) return { p, i, s };
   }
   return null;
@@ -586,7 +658,7 @@ function treePos(t) {
   const x = p.l + t.ox;
   const i = colAt(p, x);
   if (i < 0 || i >= p.n || !p.vis[i]) return null;
-  return { x, y: p.t + 1, p };
+  return { x, y: p.t + ledgeOffset(p, x) + 1, p };
 }
 
 function shelfActive(sh) { return !sh.winterOnly || season === 'winter'; }
@@ -708,13 +780,14 @@ function sweep() {
   sweepTrees(R, sp);
   for (const p of pileList) {
     if (cur.x < p.l - R || cur.x > p.r + R) continue;
-    if (cur.y < p.t - 30 - R || cur.y > p.t + R * 0.5) continue;
+    if (cur.y < p.t - 30 - R || cur.y > p.t + 14 + R * 0.5) continue;
 
     if (settings.tool === 'shovel') {
       const i = colAt(p, cur.x);
       if (i < 0 || i >= p.n || !p.vis[i]) continue;
-      const s = p.t - p.h[i];
-      if (p.h[i] > 1.5 && cur.y >= s - 8 && cur.y <= p.t + 6) {
+      const base = p.t + ledgeOffset(p, cur.x);
+      const s = base - p.h[i];
+      if (p.h[i] > 1.5 && cur.y >= s - 8 && cur.y <= base + 8) {
         shovelPile(p);
         status('statusShovelCleared');
       }
@@ -728,8 +801,9 @@ function sweep() {
       if (!p.vis[i] || p.h[i] < 0.2) continue;
       const x = colX(p, i), dx = x - cur.x;
       if (Math.abs(dx) > R) continue;
-      const s = p.t - p.h[i];
-      if (cur.y < s - R * 0.45 || cur.y > p.t + 8) continue;
+      const base = p.t + ledgeOffset(p, x);
+      const s = base - p.h[i];
+      if (cur.y < s - R * 0.45 || cur.y > base + 10) continue;
       const kk = 1 - Math.abs(dx) / R;
       const rem = p.h[i] * Math.min(1, kk * (0.35 + sp * 0.05));
       p.h[i] -= rem;
@@ -791,7 +865,7 @@ function stackOn(b, o) {
   b.below = o;
   b.x = o.x + (b.x - o.x) * 0.15;
   b.y = o.y - (o.r + b.r) * 0.8;
-  b.host = { id: o.host.id, ox: b.x - p.l, oy: b.y - p.t };
+  b.host = { id: o.host.id, ox: b.x - p.l, oy: b.y - (p.t + ledgeOffset(p, b.x)) };
   b.state = 'rest'; b.grab = null; b.vx = 0; b.vy = 0;
   let count = 1, q = b, allSnow = b.kind === 'snow';
   while (q.below) { count++; q = q.below; if (q.kind !== 'snow') allSnow = false; }
@@ -821,8 +895,9 @@ function snowAt(x, y) {
     if (x < p.l || x >= p.r) continue;
     const i = colAt(p, x);
     if (i < 0 || i >= p.n || !p.vis[i] || p.h[i] < 2) continue;
-    const s = p.t - p.h[i];
-    if (y >= s - 10 && y <= p.t + 4) return { p, i };
+    const base = p.t + ledgeOffset(p, x);
+    const s = base - p.h[i];
+    if (y >= s - 10 && y <= base + 6) return { p, i };
   }
   return null;
 }
@@ -886,12 +961,12 @@ function updateBalls(k) {
       const p = b.host && piles.get(b.host.id);
       if (!p) { fallBall(b, 0, 0); continue; }
       if (b.below && (b.below.state !== 'rest' || !balls.includes(b.below))) { fallBall(b, rand(-0.5, 0.5), 0); continue; }
-      b.x = p.l + b.host.ox; b.y = p.t + b.host.oy;
+      b.x = p.l + b.host.ox; b.y = p.t + ledgeOffset(p, b.x) + b.host.oy;
       if (b.x < p.l - b.r * 0.5 || b.x > p.r + b.r * 0.5) { fallBall(b, 0, 0); continue; }
       if (!b.below) {
         const i = colAt(p, b.x);
         if (i >= 0 && i < p.n) {
-          const s = p.t - p.h[i];
+          const s = p.t + ledgeOffset(p, b.x) - p.h[i];
           if (s > b.y + b.r * 0.85 + 2) fallBall(b, 0, 0);
         }
       }
@@ -919,7 +994,7 @@ function updateBalls(k) {
         const hit = surfaceHit(b.x, prevBottom, bottom);
         if (hit) {
           b.y = hit.s - b.r * 0.82;
-          b.host = { id: hit.p.id, ox: b.x - hit.p.l, oy: b.y - hit.p.t };
+          b.host = { id: hit.p.id, ox: b.x - hit.p.l, oy: b.y - (hit.p.t + ledgeOffset(hit.p, b.x)) };
           b.state = 'rest'; b.below = null; landed = true;
         }
       }
@@ -1088,6 +1163,65 @@ function updateDigger(k) {
     return;
   }
 
+  // Cava real: a máquina para, desce o braço, varre a neve com a caçamba
+  // (removendo material de verdade do montinho) e levanta com a carga cheia.
+  if (g.state === 'scoop') {
+    g.t += k;
+    const cw = (p.r - p.l) / p.n;
+    const fx = g.x + g.d * 22;
+    const i0 = Math.max(0, colAt(p, fx - 12)), i1 = Math.min(p.n - 1, colAt(p, fx + 12));
+    let aheadH = 0, aheadCols = 0;
+    for (let i = i0; i <= i1; i++) {
+      if (!p.vis[i]) continue;
+      aheadH += p.h[i]; aheadCols++;
+    }
+    const avg = aheadCols ? aheadH / aheadCols : 0;
+
+    if (g.t < 15) {
+      // Braço desce até a lâmina entrar na neve
+      g.armLift = Math.max(-0.5, g.armLift - 0.045 * k);
+      g.bucketTilt = -0.55;
+    } else if (g.t < 52 && avg > 0.7) {
+      // Varredura: a caçamba curla para dentro e enche enquanto come o montinho
+      g.bucketTilt = Math.min(0.85, -0.55 + (g.t - 15) * 0.04);
+      g.trackPhase += g.d * 0.06 * k;
+      for (let i = i0; i <= i1; i++) {
+        if (!p.vis[i] || p.h[i] < 0.2) continue;
+        const take = Math.min(p.h[i], 0.7 * k);
+        p.h[i] -= take; p.dirty = true;
+        g.load += take * cw;
+        if (bits.length < MAX_BITS && Math.random() < 0.1 * k) {
+          const x = colX(p, i);
+          addBit(x, p.t + ledgeOffset(p, x) - p.h[i] - 1, g.d * rand(0.2, 1.1), -rand(0.5, 1.4), rand(0.9, 1.7));
+        }
+      }
+    } else {
+      // Braço levanta com a caçamba cheia e decide o próximo movimento
+      g.armLift = Math.min(0, g.armLift + 0.05 * k);
+      g.bucketTilt = Math.max(0.2, g.bucketTilt - 0.045 * k);
+      if (g.armLift >= -0.02) {
+        g.armLift = 0;
+        const atEdge = (g.host.ox <= 30 && g.d < 0) || (g.host.ox >= w - 30 && g.d > 0);
+        const full = myBalls.length >= MAX_BALLS_PER_PILE;
+        if (g.load > 6 && !atEdge) {
+          status('statusDiggerScooped');
+          if (mode === 'ball' && !full) {
+            g.state = 'lift'; g.t = 0; g.made = false;
+          } else if (!p.tb) {
+            g.state = 'carry';
+            g.d = g.host.ox < w * 0.5 ? -1 : 1;
+          } else {
+            g.state = 'lift'; g.t = 0; g.made = false;
+          }
+        } else {
+          g.state = 'drive';
+          g.target = newTarget();
+        }
+      }
+    }
+    return;
+  }
+
   // Estados 'drive' e 'carry' (empurrando montinho à frente da pá até a borda)
   const speed = g.state === 'carry' ? DIG_SPEED * 1.25 : DIG_SPEED;
   g.armLift += (0 - g.armLift) * 0.16;
@@ -1100,13 +1234,18 @@ function updateDigger(k) {
   if (mat()) {
     const fx = g.x + g.d * 27;
     const i0 = Math.max(0, colAt(p, fx - 7)), i1 = Math.min(p.n - 1, colAt(p, fx + 7));
-    const cw = (p.r - p.l) / p.n;
+    let aheadH = 0, aheadCols = 0;
     for (let i = i0; i <= i1; i++) {
-      if (!p.vis[i] || p.h[i] < 0.2) continue;
-      const take = Math.min(p.h[i], 0.24 * k);
+      if (!p.vis[i]) continue;
+      aheadH += p.h[i]; aheadCols++;
+      if (p.h[i] < 0.2) continue;
+      const take = Math.min(p.h[i], 0.2 * k); // a lâmina empurra o montinho à frente
       p.h[i] -= take; p.dirty = true;
-      g.load += take * cw;
-      g.pushHeap = Math.min(13, g.pushHeap + take * 0.14);
+      g.pushHeap = Math.min(13, g.pushHeap + take * 0.16);
+    }
+    // Há neve suficiente à frente → para e cavar com a caçamba de verdade
+    if (g.state === 'drive' && g.load < fullTarget && aheadCols && aheadH / aheadCols >= 1.2) {
+      g.state = 'scoop'; g.t = 0; return;
     }
     if (g.state === 'drive' && g.load >= fullTarget) {
       if (mode === 'ball' && !full) {
@@ -1170,6 +1309,24 @@ function updateDigger(k) {
 
 // ---------- Мишка ----------
 // Над топка или багерчето слоят приема мишката, иначе кликовете минават през него.
+
+// Procura a guia/borda de janela sob a retroescavadeira (usado ao soltar o arrasto)
+function diggerDropPile() {
+  const g = digger;
+  if (!g) return null;
+  for (const p of pileList) {
+    if (g.x < p.l || g.x > p.r) continue;
+    if (g.y > p.t - 46 && g.y < p.t + 18) return p;
+  }
+  return null;
+}
+
+// Bandeja/painel pede para chamar a retroescavadeira
+window.snow.on('spawn-digger', () => {
+  if (isSuspended() || !settings.digger) return;
+  digger = null;
+  diggerWait = 0;
+});
 function grabbableBallAt(x, y) {
   let best = null, bd = 1e9;
   for (const b of balls) {
@@ -1251,7 +1408,20 @@ function endDrag() {
   if (!drag) return;
   const vx = Math.max(-12, Math.min(12, mouse.vx * 0.6)), vy = Math.max(-12, Math.min(12, mouse.vy * 0.6));
   if (drag.kind === 'ball') releaseBall(drag.obj, vx, vy);
-  else if (drag.kind === 'digger' && digger === drag.obj) diggerFall(vx, vy);
+  else if (drag.kind === 'digger' && digger === drag.obj) {
+    const target = diggerDropPile();
+    if (target) {
+      // Posicionada em cima da guia: começa a trabalhar sobre a janela
+      digger.host = { id: target.id, ox: Math.max(24, Math.min(target.r - target.l - 24, digger.x - target.l)) };
+      digger.state = 'drive';
+      digger.vx = 0; digger.vy = 0;
+      digger.armLift = 0; digger.bucketTilt = 0;
+      digger.d = mouse.vx >= 0 ? 1 : -1;
+      status('statusDiggerPlaced');
+    } else {
+      diggerFall(vx, vy);
+    }
+  }
   else if (drag.kind === 'decor') {
     const curDecor = settings.decor || { enabled: true, x: 0.86, y: 0.72, style: 0, lights: true };
     if (drag.moved && decorPos) {
@@ -1320,9 +1490,44 @@ function decorateSurface(points, seed) {
   }
 }
 
+function drawWindowLedges() {
+  if (settings.windowBend === false) return;
+  for (const p of pileList) {
+    if (p.tb || (!p.sag && !p.tilt)) continue;
+    if (p.sag < 0.35 && Math.abs(p.tilt) < 0.35) continue;
+    const cw = (p.r - p.l) / p.n;
+    let i = 0;
+    while (i < p.n) {
+      while (i < p.n && !p.vis[i]) i++;
+      if (i >= p.n) break;
+      const st = i;
+      while (i < p.n && p.vis[i]) i++;
+      const en = i;
+      if (en - st < 4) continue;
+      ctx.save();
+      ctx.beginPath();
+      for (let j = st; j <= en; j++) {
+        const x = p.l + cw * j;
+        const y = p.t + ledgeOffset(p, x);
+        if (j === st) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(28, 42, 74, 0.36)';
+      ctx.stroke();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = 'rgba(210, 228, 255, 0.55)';
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
 function drawPiles() {
   const m = mat();
   if (!m) return;
+  drawWindowLedges();
   ctx.save();
   ctx.shadowColor = m === 'snow' ? 'rgba(25, 40, 90, 0.28)' : 'rgba(40, 20, 10, 0.3)';
   ctx.shadowBlur = 3;
@@ -1336,23 +1541,28 @@ function drawPiles() {
       const st = i;
       while (i < p.n && p.vis[i] && p.h[i] >= 0.3) i++;
       const en = i;
-      ctx.fillStyle = pileFill(p.t - 30, p.t + 2);
-      const base = p.t + 1.5;
+      ctx.fillStyle = pileFill(p.t - 30, p.t + 10);
       const x0 = p.l + cw * st;
+      const base0 = p.t + ledgeOffset(p, x0) + 1.5;
       const pts = [];
       ctx.beginPath();
-      ctx.moveTo(x0, base);
-      let px = x0, py = p.t - p.h[st] * 0.5;
+      ctx.moveTo(x0, base0);
+      let px = x0, py = p.t + ledgeOffset(p, x0) - p.h[st] * 0.5;
       ctx.lineTo(px, py);
       for (let j = st; j < en; j++) {
-        const x = p.l + cw * (j + 0.5), y = p.t - p.h[j];
+        const x = p.l + cw * (j + 0.5), y = p.t + ledgeOffset(p, x) - p.h[j];
         ctx.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2);
         px = x; py = y;
         pts.push([x, y, p.h[j]]);
       }
       const x1 = p.l + cw * en;
-      ctx.quadraticCurveTo(px, py, x1, p.t - p.h[en - 1] * 0.5);
-      ctx.lineTo(x1, base);
+      const base1 = p.t + ledgeOffset(p, x1) + 1.5;
+      ctx.quadraticCurveTo(px, py, x1, p.t + ledgeOffset(p, x1) - p.h[en - 1] * 0.5);
+      ctx.lineTo(x1, base1);
+      for (let j = en - 1; j >= st; j--) {
+        const x = p.l + cw * (j + 0.5);
+        ctx.lineTo(x, p.t + ledgeOffset(p, x) + 1.5);
+      }
       ctx.closePath();
       ctx.fill();
       ctx.save(); ctx.shadowColor = 'transparent';
@@ -1678,10 +1888,31 @@ function drawDigger() {
   if (!g) return;
   const d = g.d;
   const solar = getSolarState();
+
+  // Realce animado da guia válida enquanto a retroescavadeira está sendo arrastada
+  if (g.state === 'drag') {
+    const tp = diggerDropPile();
+    if (tp) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(242, 183, 5, 0.14)';
+      ctx.fillRect(tp.l + 2, tp.t - 9, tp.r - tp.l - 4, 13);
+      ctx.strokeStyle = 'rgba(242, 183, 5, 0.95)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([9, 7]);
+      ctx.lineDashOffset = -performance.now() / 45;
+      ctx.beginPath();
+      ctx.moveTo(tp.l + 5, tp.t + 1.5);
+      ctx.lineTo(tp.r - 5, tp.t + 1.5);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+  }
+
   ctx.save();
   ctx.translate(g.x, g.y + 1);
   ctx.scale(d, 1);
-  const driving = g.state === 'drive' || g.state === 'carry';
+  const driving = g.state === 'drive' || g.state === 'carry' || g.state === 'scoop';
   const shake = driving ? Math.sin(g.bob * 0.75) * 0.45 : Math.sin(g.bob * 0.28) * 0.15;
   ctx.translate(0, shake);
 
@@ -1963,264 +2194,6 @@ function thunderSound(strength) {
   if (window.SnejinkaAudio) window.SnejinkaAudio.playThunder(strength);
 }
 
-// ---------- Изненада: нещо полита към екрана и се залепва ----------
-// Winter — снежна топка, autumn — листо, spring — цвете, summer — балон с вода.
-const THROW_EVERY = { rare: 600, sometimes: 240, often: 60 }; // секунди
-let splat = null;
-let spray = [];
-let nextThrow = performance.now() + 20000;
-
-function throwGap() {
-  const s = THROW_EVERY[settings.throwEvery] || THROW_EVERY.sometimes;
-  return rand(0.6, 1.4) * s * 1000;
-}
-
-function startThrow(now) {
-  const fromLeft = Math.random() < 0.5;
-  splat = {
-    kind: season, t0: now, seed: (Math.random() * 1e9) | 0,
-    x: rand(W * 0.22, W * 0.78), y: rand(H * 0.2, H * 0.55),
-    sx: fromLeft ? rand(-80, W * 0.2) : rand(W * 0.8, W + 80), sy: H + 60,
-    R: rand(85, 125) * Math.min(1.6, Math.max(0.8, sizeMul())),
-    spin: rand(-6, 6), hit: false, dy: 0, vy: 0, rot: rand(-0.5, 0.5), alpha: 1,
-    petals: null, drips: [],
-  };
-}
-
-const FLY = 420;                                  // мс полет към екрана
-const STICK = { winter: 5500, autumn: 4200, spring: 3800, summer: 3200 };
-
-function impact(s) {
-  s.hit = true;
-  const colors = s.kind === 'winter' ? ['#ffffff', '#eef3fc']
-    : s.kind === 'summer' ? ['rgba(150,200,255,0.75)', 'rgba(190,225,255,0.8)']
-    : s.kind === 'spring' ? MAT.petal.colors : MAT.leaf.colors;
-  const n = s.kind === 'autumn' ? 10 : 34;
-  for (let i = 0; i < n; i++) {
-    const a = rand(0, Math.PI * 2), v = rand(2, 7);
-    const p = acquireObj(sprayPool, () => ({ x: 0, y: 0, vx: 0, vy: 0, r: 2, color: '#fff', life: 0, rot: 0, kind: 'winter' }));
-    p.x = s.x + Math.cos(a) * s.R * 0.4; p.y = s.y + Math.sin(a) * s.R * 0.4;
-    p.vx = Math.cos(a) * v; p.vy = Math.sin(a) * v - 2;
-    p.r = rand(1.5, 4.5) * (s.kind === 'autumn' ? 1.6 : 1);
-    p.color = pick(colors); p.life = rand(30, 60); p.rot = rand(0, 6); p.kind = s.kind;
-    spray.push(p);
-  }
-  if (s.kind === 'summer') {
-    for (let i = 0; i < 9; i++) s.drips.push({ ox: rand(-0.75, 0.75) * s.R, oy: rand(-0.2, 0.5) * s.R, len: 0, sp: rand(0.6, 2.2), w: rand(2.5, 5) });
-  }
-  if (s.kind === 'winter') {
-    for (let i = 0; i < 5; i++) s.drips.push({ ox: rand(-0.6, 0.6) * s.R, oy: rand(0.4, 0.75) * s.R, len: 0, sp: rand(0.15, 0.5), w: rand(6, 12) });
-  }
-}
-
-function updateThrow(now, k) {
-  if (settings.throwEvery === 'off') { nextThrow = now + 30000; }
-  else if (!splat && PRIMARY && now > nextThrow) { startThrow(now); nextThrow = now + throwGap(); }
-
-  for (let n = spray.length - 1; n >= 0; n--) {
-    const p = spray[n];
-    p.vy += 0.3 * k; p.x += p.vx * k; p.y += p.vy * k; p.life -= k; p.rot += 0.1 * k;
-    if (p.life <= 0 || p.y > H + 20) releaseAt(spray, n, sprayPool, 200);
-  }
-
-  const s = splat;
-  if (!s) return;
-  const age = now - s.t0;
-  if (age < FLY) return;
-  if (!s.hit) impact(s);
-  const stuck = age - FLY;
-  const stay = STICK[s.kind] || 4000;
-
-  if (s.kind === 'winter' || s.kind === 'summer') {
-    for (const d of s.drips) d.len = Math.min(s.R * (s.kind === 'summer' ? 3 : 1.1), d.len + d.sp * k);
-    if (stuck > stay) {
-      s.vy = Math.min(s.kind === 'winter' ? 1.2 : 2, s.vy + (s.kind === 'winter' ? 0.01 : 0.02) * k); s.dy += s.vy * k;
-      s.alpha = Math.max(0, s.alpha - (s.kind === 'winter' ? 0.0045 : 0.01) * k);
-      if (s.kind === 'winter' && Math.random() < 0.2 && bits.length < MAX_BITS) {
-        addBit(s.x + rand(-s.R, s.R) * 0.6, s.y + s.dy + s.R * 0.6, rand(-0.5, 0.5), 0, rand(1.5, 3), true, '#ffffff');
-      }
-    }
-  } else if (s.kind === 'autumn') {
-    if (stuck > stay) {
-      // листото се отлепва и пада, люлеейки се
-      s.vy = Math.min(3.2, s.vy + 0.06 * k); s.dy += s.vy * k;
-      s.rot += Math.sin(stuck / 260) * 0.03 * k;
-      s.x += Math.sin(stuck / 300) * 1.4 * k;
-    }
-  } else if (s.kind === 'spring') {
-    if (!s.petals) s.petals = [0, 1, 2, 3, 4].map(i => ({ i, off: false, x: 0, y: 0, vx: 0, vy: 0, rot: 0 }));
-    if (stuck > stay) {
-      const idx = Math.floor((stuck - stay) / 280);
-      s.petals.forEach(p => {
-        if (!p.off && p.i <= idx) { p.off = true; p.vx = rand(-1, 1); p.vy = rand(-0.5, 0.5); }
-        if (p.off) { p.vy = Math.min(1.8, p.vy + 0.03 * k); p.x += (p.vx + Math.sin((stuck + p.i * 300) / 250)) * k; p.y += p.vy * k; p.rot += 0.04 * k; }
-      });
-      if (idx > 5) s.alpha = Math.max(0, s.alpha - 0.02 * k);
-    }
-  }
-  const gone = s.alpha <= 0 || s.y + s.dy - s.R > H || (s.kind === 'spring' && s.petals && s.petals.every(p => p.y > H));
-  if (gone || stuck > stay + 15000) splat = null;
-}
-
-// заоблено неправилно петно: точки по окръжност, свързани с гладки криви
-function blobPath(x, y, R, seed, pts = 22, rough = 0.32) {
-  const P = [];
-  for (let i = 0; i < pts; i++) {
-    const a = (i / pts) * Math.PI * 2;
-    const r = R * (1 - rough / 2 + ((hash(seed + i * 17) % 1000) / 1000) * rough);
-    P.push([x + Math.cos(a) * r, y + Math.sin(a) * r]);
-  }
-  ctx.beginPath();
-  const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-  const m0 = mid(P[pts - 1], P[0]);
-  ctx.moveTo(m0[0], m0[1]);
-  for (let i = 0; i < pts; i++) {
-    const m = mid(P[i], P[(i + 1) % pts]);
-    ctx.quadraticCurveTo(P[i][0], P[i][1], m[0], m[1]);
-  }
-  ctx.closePath();
-}
-
-function drawBigLeaf(x, y, R, rot, color) {
-  ctx.save();
-  ctx.translate(x, y); ctx.rotate(rot);
-  ctx.shadowColor = 'rgba(30,15,5,0.35)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4;
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(0, -R);
-  ctx.bezierCurveTo(R * 0.75, -R * 0.75, R * 0.85, R * 0.2, 0, R * 0.85);
-  ctx.bezierCurveTo(-R * 0.85, R * 0.2, -R * 0.75, -R * 0.75, 0, -R);
-  ctx.fill();
-  ctx.shadowColor = 'transparent';
-  ctx.strokeStyle = 'rgba(90, 40, 10, 0.55)';
-  ctx.lineWidth = 2.2;
-  ctx.beginPath(); ctx.moveTo(0, -R * 0.9); ctx.lineTo(0, R * 1.15); ctx.stroke();  // средна жилка и дръжка
-  ctx.lineWidth = 1.2;
-  for (let i = 1; i <= 4; i++) {
-    const yy = -R * 0.65 + i * R * 0.3;
-    ctx.beginPath();
-    ctx.moveTo(0, yy); ctx.quadraticCurveTo(R * 0.25, yy - R * 0.1, R * 0.5 * (1 - i * 0.1), yy - R * 0.28);
-    ctx.moveTo(0, yy); ctx.quadraticCurveTo(-R * 0.25, yy - R * 0.1, -R * 0.5 * (1 - i * 0.1), yy - R * 0.28);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function drawPetal(x, y, R, a) {
-  ctx.save();
-  ctx.translate(x, y); ctx.rotate(a);
-  const g = ctx.createLinearGradient(0, 0, 0, -R);
-  g.addColorStop(0, '#f48fb7'); g.addColorStop(1, '#fde2ec');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.bezierCurveTo(R * 0.45, -R * 0.3, R * 0.4, -R * 0.95, 0, -R);
-  ctx.bezierCurveTo(-R * 0.4, -R * 0.95, -R * 0.45, -R * 0.3, 0, 0);
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawThrown(now) {
-  for (const p of spray) {
-    ctx.fillStyle = p.color;
-    if (p.kind === 'autumn') { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); leafPath(p.r * 1.6); ctx.fill(); ctx.restore(); }
-    else if (p.kind === 'spring') { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.beginPath(); ctx.ellipse(0, 0, p.r * 1.3, p.r * 0.8, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
-    else { ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); }
-  }
-  const s = splat;
-  if (!s) return;
-  const age = now - s.t0;
-
-  if (age < FLY) {
-    // полет: идва отдолу, расте и се върти
-    const t = age / FLY, e = t * t;
-    const x = s.sx + (s.x - s.sx) * t, y = s.sy + (s.y - s.sy) * t - Math.sin(t * Math.PI) * H * 0.18;
-    const r = s.R * (0.12 + 0.6 * e);
-    ctx.save();
-    ctx.translate(x, y); ctx.rotate(s.spin * t);
-    if (s.kind === 'winter') {
-      const g = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r);
-      g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#bccbe6');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
-    } else if (s.kind === 'summer') {
-      const g = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r);
-      g.addColorStop(0, '#9fd2ff'); g.addColorStop(1, '#2f7fd6');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#2f7fd6'; ctx.beginPath(); ctx.moveTo(-r * 0.15, r * 0.95); ctx.lineTo(r * 0.15, r * 0.95); ctx.lineTo(0, r * 1.2); ctx.fill();
-    } else if (s.kind === 'autumn') {
-      drawBigLeaf(0, 0, r * 1.2, 0, MAT.leaf.colors[s.seed % MAT.leaf.colors.length]);
-    } else {
-      for (let i = 0; i < 5; i++) drawPetal(0, 0, r, (i / 5) * Math.PI * 2);
-      ctx.fillStyle = '#f6c945'; ctx.beginPath(); ctx.arc(0, 0, r * 0.28, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.restore();
-    return;
-  }
-
-  const x = s.x, y = s.y + s.dy, R = s.R;
-  ctx.save();
-  ctx.globalAlpha = s.alpha;
-  if (s.kind === 'winter') {
-    // размазана снежна топка: петно, буци наоколо, свличащи се следи
-    ctx.shadowColor = 'rgba(20, 35, 80, 0.35)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 3;
-    ctx.fillStyle = '#f4f8ff';
-    for (const d of s.drips) { roundRect(x + d.ox - d.w / 2, y + d.oy - 4, d.w, d.len + 8, d.w / 2); ctx.fill(); }
-    const g = ctx.createRadialGradient(x - R * 0.2, y - R * 0.25, R * 0.1, x, y, R * 1.1);
-    g.addColorStop(0, '#ffffff'); g.addColorStop(0.7, '#f1f5fd'); g.addColorStop(1, '#d3deef');
-    ctx.fillStyle = g;
-    blobPath(x, y, R, s.seed, 18, 0.38);
-    ctx.fill();
-    ctx.shadowColor = 'transparent';
-    for (let i = 0; i < 12; i++) {
-      const h = hash(s.seed + i * 977);
-      const a = (h % 628) / 100, d = R * (1.05 + ((h >>> 10) % 50) / 100), r = R * (0.05 + ((h >>> 16) % 10) / 100);
-      ctx.beginPath(); ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, r, 0, Math.PI * 2); ctx.fill();
-    }
-    // сенчести гънки в снега
-    ctx.fillStyle = 'rgba(170, 190, 225, 0.35)';
-    for (let i = 0; i < 6; i++) {
-      const h = hash(s.seed * 3 + i);
-      ctx.beginPath(); ctx.ellipse(x + ((h % 100) / 100 - 0.5) * R, y + (((h >>> 8) % 100) / 100 - 0.5) * R, R * 0.18, R * 0.08, (h % 314) / 100, 0, Math.PI * 2); ctx.fill();
-    }
-  } else if (s.kind === 'summer') {
-    // пръснат балон с вода: прозрачно петно, отблясъци, стичащи се капки
-    ctx.fillStyle = 'rgba(140, 195, 255, 0.28)';
-    blobPath(x, y, R, s.seed, 26, 0.5);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(200, 230, 255, 0.6)'; ctx.lineWidth = 2;
-    ctx.stroke();
-    for (const d of s.drips) {
-      ctx.fillStyle = 'rgba(150, 200, 255, 0.35)';
-      roundRect(x + d.ox - d.w / 2, y + d.oy, d.w, d.len, d.w / 2); ctx.fill();
-      ctx.fillStyle = 'rgba(190, 225, 255, 0.7)';
-      ctx.beginPath(); ctx.arc(x + d.ox, y + d.oy + d.len, d.w * 0.8, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.fillStyle = 'rgba(255,255,255,0.6)';
-    ctx.beginPath(); ctx.ellipse(x - R * 0.3, y - R * 0.35, R * 0.18, R * 0.07, -0.6, 0, Math.PI * 2); ctx.fill();
-    // скъсаното гумено парче
-    ctx.fillStyle = '#2f7fd6';
-    ctx.beginPath(); ctx.moveTo(x - 8, y + R * 0.1); ctx.lineTo(x + 10, y + R * 0.05); ctx.lineTo(x + 2, y + R * 0.3); ctx.closePath(); ctx.fill();
-  } else if (s.kind === 'autumn') {
-    const wob = s.dy === 0 ? Math.sin(Math.min(1, (age - FLY) / 500) * Math.PI * 3) * 0.08 * (1 - Math.min(1, (age - FLY) / 500)) : 0;
-    drawBigLeaf(x, y, R, s.rot + wob, MAT.leaf.colors[s.seed % MAT.leaf.colors.length]);
-  } else {
-    ctx.shadowColor = 'rgba(120, 40, 80, 0.3)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 3;
-    const petals = s.petals || [];
-    for (let i = 0; i < 5; i++) {
-      const p = petals[i];
-      const a = (i / 5) * Math.PI * 2 + s.rot;
-      if (p && p.off) drawPetal(x + p.x, y + p.y, R, a + p.rot);
-      else drawPetal(x, y, R, a);
-    }
-    ctx.shadowColor = 'transparent';
-    ctx.fillStyle = '#f6c945'; ctx.beginPath(); ctx.arc(x, y, R * 0.26, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#d9a21b';
-    for (let i = 0; i < 9; i++) { const h = hash(s.seed + i); ctx.beginPath(); ctx.arc(x + ((h % 100) / 100 - 0.5) * R * 0.32, y + (((h >>> 8) % 100) / 100 - 0.5) * R * 0.32, 2, 0, Math.PI * 2); ctx.fill(); }
-  }
-  ctx.restore();
-}
-
-window.snow.on('throw', () => { if (PRIMARY && !splat && !isSuspended()) startThrow(performance.now()); });
 
 // ---------- Eventos Animados: Trenó, Trem de Inverno e Yeti ----------
 let activeEvent = null;
@@ -2739,19 +2712,73 @@ const BIRD_PALETTES = [
 ];
 let birdSpawnWait = 60;
 
+function pickBirdIcon() {
+  if (!desktopIcons.length) return null;
+  const cands = [];
+  for (const ic of desktopIcons) {
+    if (ic.r - ic.l < 34 || ic.b - ic.t < 34) continue;
+    if (!iconTopVisible(ic)) continue;
+    cands.push(ic);
+  }
+  if (!cands.length) return null;
+  const ic = pick(cands);
+  return { icon: { l: ic.l, t: ic.t, r: ic.r, b: ic.b }, ox: rand(12, ic.r - ic.l - 12) };
+}
+
+// A pasta está realmente visível (nenhuma janela cobre o topo dela)?
+function iconTopVisible(r) {
+  const x = (r.l + r.r) / 2, y = r.t + 6;
+  for (const p of pileList) {
+    if (x > p.l && x < p.r && y > p.t && y < p.b) return false;
+  }
+  return true;
+}
+
+// O retângulo da pasta ainda existe na lista enviada pelo helper?
+function iconAlive(r) {
+  for (const ic of desktopIcons) {
+    if (Math.abs(ic.l - r.l) < 20 && Math.abs(ic.t - r.t) < 20 &&
+        Math.abs(ic.r - r.r) < 40 && Math.abs(ic.b - r.b) < 40) return true;
+  }
+  return false;
+}
+
 function pickBirdPerch(excludeHostId) {
+  // Às vezes os pássaros preferem pousar numa pasta do desktop
+  if (desktopIcons.length && Math.random() < 0.4) {
+    const ip = pickBirdIcon();
+    if (ip) return ip;
+  }
   const candidates = [];
   for (const p of pileList) {
     if (!p.catches || p.r - p.l < 110 || visRatio(p) < 0.35) continue;
     if (excludeHostId && p.id === excludeHostId) continue;
     candidates.push(p);
   }
-  if (!candidates.length) return null;
-  const p = pick(candidates);
-  for (let tries = 0; tries < 8; tries++) {
-    const ox = rand(26, p.r - p.l - 26);
-    const i = colAt(p, p.l + ox);
-    if (i >= 0 && i < p.n && p.vis[i]) return { p, ox };
+  if (candidates.length) {
+    const p = pick(candidates);
+    for (let tries = 0; tries < 8; tries++) {
+      const ox = rand(26, p.r - p.l - 26);
+      const i = colAt(p, p.l + ox);
+      if (i >= 0 && i < p.n && p.vis[i]) return { p, ox };
+    }
+  }
+  return pickBirdIcon();
+}
+
+// Alvo de pouso atual do pássaro (pilha de janela ou pasta do desktop)
+function birdTarget(b) {
+  if (b.icon) {
+    if (!iconAlive(b.icon) || !iconTopVisible(b.icon)) b.icon = null;
+    else return { tx: b.icon.l + b.ox, ty: b.icon.t };
+  }
+  if (b.hostId) {
+    const p = piles.get(b.hostId);
+    if (p) {
+      const ci = Math.max(0, Math.min(p.n - 1, colAt(p, p.l + b.ox)));
+      if (p.catches && p.vis[ci]) return { tx: p.l + b.ox, ty: p.t - p.h[ci] };
+    }
+    b.hostId = null;
   }
   return null;
 }
@@ -2764,7 +2791,7 @@ function spawnBird() {
   const pal = pick(BIRD_PALETTES);
   const b = acquireObj(birdPool, () => ({
     x: 0, y: 0, vx: 0, vy: 0, dir: 1, state: 'fly',
-    hostId: null, ox: 0, pal, wingPh: 0, lookDir: 1, lookT: 0,
+    hostId: null, icon: null, ox: 0, pal, wingPh: 0, lookDir: 1, lookT: 0,
     hopT: 0, hopY: 0, peckT: 0, timer: 0,
   }));
   b.x = startX; b.y = startY;
@@ -2778,7 +2805,8 @@ function spawnBird() {
   b.peckT = 0;
   if (perch) {
     b.state = 'fly';
-    b.hostId = perch.p.id;
+    b.hostId = perch.p ? perch.p.id : null;
+    b.icon = perch.icon || null;
     b.ox = perch.ox;
     b.timer = rand(420, 960);
     b.vx = b.dir * rand(2.2, 3.4);
@@ -2786,6 +2814,7 @@ function spawnBird() {
   } else {
     b.state = 'flee';
     b.hostId = null;
+    b.icon = null;
     b.vx = b.dir * rand(2.8, 4.0);
     b.vy = rand(-0.6, 0.3);
   }
@@ -2795,6 +2824,7 @@ function spawnBird() {
 function startleBird(b, awayFromX) {
   b.state = 'flee';
   b.hostId = null;
+  b.icon = null;
   b.dir = awayFromX !== undefined ? (b.x >= awayFromX ? 1 : -1) : (Math.random() < 0.5 ? 1 : -1);
   b.vx = b.dir * rand(3.0, 4.6);
   b.vy = -rand(2.0, 3.4);
@@ -2823,35 +2853,72 @@ function updateBirds(k) {
     const b = birds[n];
     if (b.state === 'fly') {
       b.wingPh += 0.42 * k;
-      const p = b.hostId ? piles.get(b.hostId) : null;
-      if (!p) {
+      let tgt = birdTarget(b);
+      if (!tgt) {
         const nextP = pickBirdPerch(null);
-        if (nextP) { b.hostId = nextP.p.id; b.ox = nextP.ox; }
-        else { startleBird(b); continue; }
-      } else {
-        const tx = p.l + b.ox;
-        const ci = Math.max(0, Math.min(p.n - 1, colAt(p, tx)));
-        if (!p.vis[ci]) {
-          b.hostId = null;
-          continue;
-        }
-        const ty = p.t - p.h[ci];
-        const dx = tx - b.x, dy = ty - b.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist < 10) {
-          b.state = 'perch';
-          b.x = tx; b.y = ty;
-          b.hopY = 0;
-        } else {
-          const sp = Math.min(4.2, 1.8 + dist * 0.025);
-          b.vx = (dx / dist) * sp;
-          b.vy = (dy / dist) * sp + Math.sin(b.wingPh * 0.3) * 0.45;
-          b.dir = b.vx >= 0 ? 1 : -1;
-          b.lookDir = b.dir;
-          b.x += b.vx * k;
-          b.y += b.vy * k;
+        if (nextP) {
+          b.hostId = nextP.p ? nextP.p.id : null;
+          b.icon = nextP.icon || null;
+          b.ox = nextP.ox;
+          tgt = birdTarget(b);
         }
       }
+      if (!tgt) { startleBird(b); continue; }
+      const dx = tgt.tx - b.x, dy = tgt.ty - b.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 10) {
+        b.state = 'perch';
+        b.x = tgt.tx; b.y = tgt.ty;
+        b.hopY = 0;
+      } else {
+        const sp = Math.min(4.2, 1.8 + dist * 0.025);
+        b.vx = (dx / dist) * sp;
+        b.vy = (dy / dist) * sp + Math.sin(b.wingPh * 0.3) * 0.45;
+        b.dir = b.vx >= 0 ? 1 : -1;
+        b.lookDir = b.dir;
+        b.x += b.vx * k;
+        b.y += b.vy * k;
+      }
+    } else if (b.state === 'perch' && b.icon) {
+      // Pousada numa pasta do desktop: olha ao redor, pula na etiqueta e bica
+      if (!iconAlive(b.icon) || !iconTopVisible(b.icon)) { startleBird(b); continue; }
+      b.x = b.icon.l + b.ox;
+      b.y = b.icon.t;
+
+      const dcIcon = Math.hypot(b.x - cur.x, b.y - 6 - cur.y);
+      if (cur.has && ((dcIcon < 64 && curSp > 2.2) || dcIcon < 24)) {
+        startleBird(b, cur.x);
+        continue;
+      }
+
+      b.lookT -= k;
+      if (b.lookT <= 0) {
+        b.lookDir = Math.random() < 0.5 ? -1 : 1;
+        b.lookT = rand(45, 130);
+      }
+
+      if (b.hopY < 0 || b.vy < 0) {
+        b.vy += 0.32 * k;
+        b.hopY += b.vy * k;
+        b.ox = Math.max(10, Math.min(b.icon.r - b.icon.l - 10, b.ox + b.vx * k));
+        if (b.hopY >= 0) { b.hopY = 0; b.vy = 0; b.vx = 0; }
+      } else {
+        b.hopT -= k;
+        if (b.hopT <= 0) {
+          b.hopT = rand(70, 170);
+          if (Math.random() < 0.45) {
+            b.peckT = 18;
+          } else {
+            b.vy = -rand(1.6, 2.5);
+            b.vx = (Math.random() < 0.5 ? -1 : 1) * rand(0.6, 1.3);
+            b.lookDir = b.vx >= 0 ? 1 : -1;
+          }
+        }
+      }
+      if (b.peckT > 0) b.peckT = Math.max(0, b.peckT - k);
+
+      b.timer -= k;
+      if (b.timer <= 0) startleBird(b);
     } else if (b.state === 'perch') {
       const p = b.hostId ? piles.get(b.hostId) : null;
       if (!p) { startleBird(b); continue; }
@@ -3011,11 +3078,8 @@ function syncLoop() {
     wantMouse = false;
     window.snow.mouse(false);
     cv.style.cursor = 'default';
-    splat = null;
-    while (spray.length) releaseAt(spray, spray.length - 1, sprayPool, 200);
     while (fxParticles.length) releaseAt(fxParticles, fxParticles.length - 1, fxPool, 300);
     activeEvent = null;
-    nextThrow = Math.max(nextThrow, performance.now() + 15000);
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     syncAudio();
   } else if (!rafId) {
@@ -3050,10 +3114,10 @@ function frame(now) {
   updateBirds(k);
   updateRain(k);
   updateStorm(now);
-  updateThrow(now, k);
   updateEvents(now, k);
   updateBits(k);
   for (const p of pileList) relax(p);
+  for (const p of pileList) updateWindowBend(p, k);
   updateMouseCapture();
 
   if (now - lastAudioSync > 250) {
@@ -3076,6 +3140,5 @@ function frame(now) {
   drawBits();
   for (const b of butterflies) drawButterfly(b);
   for (const b of balls) if (b.state !== 'rest') drawBall(b);
-  drawThrown(now);
 }
 syncLoop();

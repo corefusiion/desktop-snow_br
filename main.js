@@ -21,6 +21,7 @@ const DEFAULTS = {
   wind: { x: 0, y: 0 },
   gusts: false,
   inertia: 1.0,
+  windowBend: true,
   digger: true,
   diggerMode: 'edge',
   trees: true,
@@ -33,7 +34,6 @@ const DEFAULTS = {
   rain: false,
   lightning: false,
   thunder: false,
-  throwEvery: 'sometimes',
   pauseOnFullscreen: true,
   pauseOnBatterySaver: true,
   events: { santa: true, train: true, yeti: true },
@@ -91,8 +91,16 @@ function helperPath() {
   const dir = app.isPackaged ? path.join(process.resourcesPath, 'helper') : path.join(__dirname, 'helper');
   const exe = path.join(dir, 'snejinka-helper.exe');
   if (!fs.existsSync(exe)) {
-    const csc = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
-    execFileSync(csc, ['/nologo', '/optimize', '/target:exe', '/out:' + exe, path.join(dir, 'helper.cs')]);
+    const netDir = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319');
+    const csc = path.join(netDir, 'csc.exe');
+    const wpfDir = path.join(netDir, 'WPF');
+    execFileSync(csc, [
+      '/nologo', '/optimize', '/target:exe',
+      '/r:' + path.join(wpfDir, 'WindowsBase.dll'),
+      '/r:' + path.join(wpfDir, 'UIAutomationClient.dll'),
+      '/r:' + path.join(wpfDir, 'UIAutomationTypes.dll'),
+      '/out:' + exe, path.join(dir, 'helper.cs'),
+    ]);
   }
   return exe;
 }
@@ -146,6 +154,7 @@ function onHelperLine(line) {
   const globalPaused = !!settings.paused || (!!settings.pauseOnBatterySaver && batterySaver);
 
   let wins = null;
+  let icons = [];
   if (!globalPaused) {
     wins = s.w.map(item => {
       const [id, l, tY, r, b, tb, vx = 0, vy = 0, ax = 0, ay = 0] = item;
@@ -159,9 +168,15 @@ function onHelperLine(line) {
         vx: vx / sf, vy: vy / sf, ax: ax / sf, ay: ay / sf,
       };
     });
+    if (Array.isArray(s.d)) {
+      icons = s.d.map(([l, tY, r, b]) => {
+        const [L, T, R, B] = toDip(l, tY, r, b);
+        return { l: L, t: T, r: R, b: B };
+      });
+    }
   }
 
-  lastState = { wins: wins || [], ctrl: !!s.k, lmb: !!s.m, fs: fsRect, bs: batterySaver };
+  lastState = { wins: wins || [], icons, ctrl: !!s.k, lmb: !!s.m, fs: fsRect, bs: batterySaver };
   if (prevBs !== batterySaver) {
     updateTrayMenu();
     if (panel && !panel.isDestroyed()) panel.webContents.send('settings', panelSettings());
@@ -182,6 +197,9 @@ function onHelperLine(line) {
         id: w.id, l: w.l - d.x, t: w.t - d.y, r: w.r - d.x, b: w.b - d.y, tb: w.tb,
         vx: w.vx, vy: w.vy, ax: w.ax, ay: w.ay,
       })),
+      icons: shouldSuspend ? [] : icons
+        .filter(ic => ic.r > d.x && ic.l < d.x + d.width && ic.b > d.y && ic.t < d.y + d.height)
+        .map(ic => ({ l: ic.l - d.x, t: ic.t - d.y, r: ic.r - d.x, b: ic.b - d.y })),
       ctrl: shouldSuspend ? false : lastState.ctrl,
       lmb: shouldSuspend ? false : lastState.lmb,
       fs: inFullscreen,
@@ -323,7 +341,7 @@ function updateTrayMenu() {
       click: () => { settings.paused = !settings.paused; broadcast(); },
     },
     { label: t(lang, 'trayClear'), accelerator: 'CommandOrControl+Alt+C', click: () => clearAll() },
-    { label: t(lang, 'trayThrow'), accelerator: 'CommandOrControl+Alt+T', click: () => throwNow() },
+    { label: t(lang, 'diggerSpawnBtn'), click: () => spawnDiggerNow() },
     {
       label: t(lang, 'trayEvents'),
       submenu: [
@@ -355,8 +373,9 @@ function updateTrayMenu() {
   ]));
 }
 
-function throwNow() {
-  for (const o of overlays) if (!o.win.isDestroyed()) o.win.webContents.send('throw');
+function spawnDiggerNow() {
+  if (!settings.digger) { settings.digger = true; broadcast(); }
+  for (const o of overlays) if (!o.win.isDestroyed()) o.win.webContents.send('spawn-digger');
 }
 
 function triggerEvent(kind) {
@@ -389,7 +408,10 @@ ipcMain.on('set', (_e, patch) => {
   broadcast();
 });
 ipcMain.on('clear', () => clearAll());
-ipcMain.on('throw-now', () => { if (panel) panel.hide(); setTimeout(throwNow, 150); });
+ipcMain.on('spawn-digger', () => {
+  if (panel) panel.hide();
+  setTimeout(spawnDiggerNow, 120);
+});
 ipcMain.on('trigger-event', (_e, kind) => {
   if (panel) panel.hide();
   setTimeout(() => triggerEvent(kind), 150);
@@ -412,7 +434,6 @@ function registerShortcuts() {
   const shortcuts = [
     ['CommandOrControl+Alt+S', () => { settings.paused = !settings.paused; broadcast(); }],
     ['CommandOrControl+Alt+C', () => clearAll()],
-    ['CommandOrControl+Alt+T', () => throwNow()],
   ];
   for (const [accel, fn] of shortcuts) {
     try { globalShortcut.register(accel, fn); } catch { }

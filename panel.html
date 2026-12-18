@@ -157,7 +157,6 @@
   .tool__txt { display: grid; min-width: 0; }
   .tool__txt small { font-size: 10px; line-height: 13px; color: var(--muted); }
 
-  #throwEvery button { font-size: 11px; padding: 6px 0; }
   .throw-now {
     border: 1px solid var(--line); background: var(--card); color: var(--ink);
     border-radius: 6px; padding: 3px 9px; font-size: 11px; cursor: pointer;
@@ -357,16 +356,6 @@
         <button type="button" data-k="lightning"><span class="emo">⚡</span><span data-i18n="stormLightning">Raios</span></button>
         <button type="button" data-k="thunder"><span class="emo">🔊</span><span data-i18n="stormThunder">Trovões</span></button>
       </div>
-      <div class="row" style="margin-top:2px;">
-        <h3 class="label" id="lblSurprise">Surpresa na tela</h3>
-        <button class="throw-now" id="throwNow" type="button">🎯 Jogar agora</button>
-      </div>
-      <div class="seg" id="throwEvery">
-        <button type="button" data-v="off"><span data-i18n="throwOff">Desligado</span></button>
-        <button type="button" data-v="rare"><span data-i18n="throwRare">Raro</span></button>
-        <button type="button" data-v="sometimes"><span data-i18n="throwSometimes">Às vezes</span></button>
-        <button type="button" data-v="often"><span data-i18n="throwOften">Frequente</span></button>
-      </div>
     </section>
   </div>
 
@@ -394,6 +383,16 @@
       </div>
       <input type="range" id="inertia" class="range" min="0" max="2" step="0.1" value="1">
       <p class="subhint" data-i18n="inertiaHint">Sacuda ou arraste uma janela rapidamente para fazer a neve escorregar e cair.</p>
+    </section>
+
+    <section class="card">
+      <label class="switch-row">
+        <span class="switch-row__info">
+          <b data-i18n="windowBendLabel">Inclinar guias pesadas</b>
+          <small data-i18n="windowBendDesc">A borda da janela inclina e arqueia quando acumula muita neve</small>
+        </span>
+        <input type="checkbox" id="windowBend" class="switch">
+      </label>
     </section>
 
     <section class="card">
@@ -427,7 +426,7 @@
     <div class="toggles">
       <label class="digger">
         <span class="digger__ico">🚜</span>
-        <span class="tool__txt"><b data-i18n="diggerLabel">Mini escavadeira</b></span>
+        <span class="tool__txt"><b data-i18n="diggerLabel">Retroescavadeira</b></span>
         <input type="checkbox" id="digger" class="switch">
       </label>
       <label class="digger">
@@ -439,19 +438,21 @@
 
     <section class="card">
       <div class="row">
-        <h3 class="label" id="lblDiggerMode">Ação da escavadeira</h3>
+        <h3 class="label" id="lblDiggerMode">Ação da retroescavadeira</h3>
       </div>
       <div class="seg" id="diggerMode">
         <button type="button" data-v="edge"><span data-i18n="diggerModeEdge">Despejar na borda</span></button>
         <button type="button" data-v="ball"><span data-i18n="diggerModeBall">Formar bolas</span></button>
       </div>
+      <button class="throw-now" id="diggerSpawnBtn" type="button" data-i18n="diggerSpawnBtn" style="width:100%; margin-top:8px; padding:7px 0;">🚜 Chamar retroescavadeira</button>
+      <p class="subhint" data-i18n="diggerHint">Arraste a retroescavadeira e solte em cima de qualquer janela.</p>
     </section>
 
     <section class="card">
       <label class="switch-row">
         <span class="switch-row__info">
-          <b data-i18n="birdsLabel">Pássaros nas janelas</b>
-          <small data-i18n="birdsDesc">Pousam nas janelas, bicam a neve e voam ao susto</small>
+          <b data-i18n="birdsLabel">Pássaros em janelas e pastas</b>
+          <small data-i18n="birdsDesc">Pousam em janelas e pastas do desktop, bicam a neve e voam ao susto</small>
         </span>
         <input type="checkbox" id="birdsEnabled" class="switch">
       </label>

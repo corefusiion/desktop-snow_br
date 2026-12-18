@@ -1,4 +1,4 @@
-// Snejinka Helper: monitora janelas visíveis, velocidade/aceleração, tela cheia, teclas e economia de bateria.
+// Snejinka Helper: monitora janelas visíveis, velocidade/aceleração, tela cheia, energia e pastas/ícones do Desktop.
 // Emite uma linha JSON no stdout a cada ~33 ms.
 using System;
 using System.Collections.Generic;
@@ -6,6 +6,8 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Windows;
+using System.Windows.Automation;
 
 class Helper
 {
@@ -24,6 +26,8 @@ class Helper
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
     [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO mi);
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string clsName, string winName);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr childAfter, string clsName, string winName);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int s);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
     [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS sps);
@@ -58,10 +62,12 @@ class Helper
     const int DWMWA_CLOAKED = 14;
 
     static uint ownPid;
-    static StringBuilder sb = new StringBuilder(8192);
+    static StringBuilder sb = new StringBuilder(12288);
     static StringBuilder cls = new StringBuilder(256);
     static Dictionary<long, WinMotion> motions = new Dictionary<long, WinMotion>(64);
     static List<long> staleIds = new List<long>(16);
+    static List<RECT> desktopIcons = new List<RECT>(64);
+    static IntPtr foundDefView = IntPtr.Zero;
     static bool first;
     static long frameTick;
     static double dtSec = 0.033;
@@ -75,6 +81,61 @@ class Helper
     {
         if (DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, out r, 16) == 0) return true;
         return GetWindowRect(h, out r);
+    }
+
+    static bool FindDefViewProc(IntPtr h, IntPtr l)
+    {
+        IntPtr dv = FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null);
+        if (dv != IntPtr.Zero)
+        {
+            foundDefView = dv;
+            return false;
+        }
+        return true;
+    }
+
+    static IntPtr FindDesktopListView()
+    {
+        IntPtr progman = FindWindow("Progman", null);
+        IntPtr dv = progman != IntPtr.Zero ? FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null) : IntPtr.Zero;
+        if (dv == IntPtr.Zero)
+        {
+            foundDefView = IntPtr.Zero;
+            EnumWindows(FindDefViewProc, IntPtr.Zero);
+            dv = foundDefView;
+        }
+        if (dv == IntPtr.Zero) return IntPtr.Zero;
+        return FindWindowEx(dv, IntPtr.Zero, "SysListView32", null);
+    }
+
+    static void RefreshDesktopIcons()
+    {
+        desktopIcons.Clear();
+        try
+        {
+            IntPtr lv = FindDesktopListView();
+            if (lv == IntPtr.Zero) return;
+            AutomationElement root = AutomationElement.FromHandle(lv);
+            if (root == null) return;
+            AutomationElementCollection items = root.FindAll(
+                TreeScope.Children,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem)
+            );
+            int limit = Math.Min(items.Count, 120);
+            for (int i = 0; i < limit; i++)
+            {
+                Rect rc = items[i].Current.BoundingRectangle;
+                if (rc.IsEmpty || rc.Width < 24 || rc.Height < 24 || rc.Width > 260 || rc.Height > 260) continue;
+                desktopIcons.Add(new RECT
+                {
+                    L = (int)Math.Round(rc.Left),
+                    T = (int)Math.Round(rc.Top),
+                    R = (int)Math.Round(rc.Right),
+                    B = (int)Math.Round(rc.Bottom)
+                });
+            }
+        }
+        catch { }
     }
 
     static bool OnWindow(IntPtr h, IntPtr l)
@@ -109,7 +170,6 @@ class Helper
         {
             double rawVx = (r.L - m.L) / dtSec;
             double rawVy = (r.T - m.T) / dtSec;
-            // Filtro exponencial leve para evitar picos por quantização de 1px
             vx = Clamp(m.Vx * 0.35 + rawVx * 0.65, -4500.0, 4500.0);
             vy = Clamp(m.Vy * 0.35 + rawVy * 0.65, -4500.0, 4500.0);
             double rawAx = (vx - m.Vx) / dtSec;
@@ -162,7 +222,6 @@ class Helper
         RECT wr;
         if (GetWindowRect(fg, out wr))
         {
-            // Para jogos borderless ou exclusivos, usa o maior retângulo externo se necessário
             if (wr.L < r.L) r.L = wr.L;
             if (wr.T < r.T) r.T = wr.T;
             if (wr.R > r.R) r.R = wr.R;
@@ -197,9 +256,12 @@ class Helper
         int parentPid = args.Length > 1 ? int.Parse(args[1]) : 0;
         EnumProc proc = OnWindow;
         var parentWatch = Stopwatch.StartNew();
+        var desktopWatch = Stopwatch.StartNew();
         var frameWatch = Stopwatch.StartNew();
         var stdout = Console.Out;
         bool batterySaver = false;
+
+        RefreshDesktopIcons();
 
         while (true)
         {
@@ -215,6 +277,12 @@ class Helper
                 {
                     batterySaver = (sps.SystemStatusFlag & 1) != 0;
                 }
+            }
+
+            if (desktopWatch.ElapsedMilliseconds > 2500)
+            {
+                desktopWatch.Restart();
+                RefreshDesktopIcons();
             }
 
             long elapsedTicks = frameWatch.ElapsedTicks;
@@ -243,6 +311,18 @@ class Helper
             sb.Append(",\"k\":").Append(ctrl ? 1 : 0)
               .Append(",\"m\":").Append(lmb ? 1 : 0)
               .Append(",\"bs\":").Append(batterySaver ? 1 : 0);
+
+            if (desktopIcons.Count > 0)
+            {
+                sb.Append(",\"d\":[");
+                for (int i = 0; i < desktopIcons.Count; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    RECT ic = desktopIcons[i];
+                    sb.Append('[').Append(ic.L).Append(',').Append(ic.T).Append(',').Append(ic.R).Append(',').Append(ic.B).Append(']');
+                }
+                sb.Append(']');
+            }
 
             RECT fsRect;
             if (IsFullscreenForeground(out fsRect))
