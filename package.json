@@ -1,7 +1,7 @@
 {
   "name": "snejinka",
   "productName": "Snejinka",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Neve interativa, estações do ano, tempestades e bonecos de neve na área de trabalho do Windows.",
   "author": "Snejinka",
   "main": "main.js",

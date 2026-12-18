@@ -22,6 +22,7 @@ const DEFAULTS = {
   gusts: false,
   inertia: 1.0,
   windowBend: true,
+  gravity: 1.0,
   digger: true,
   diggerMode: 'edge',
   trees: true,
@@ -31,6 +32,8 @@ const DEFAULTS = {
   solar: { mode: 'auto', intensity: 0.45 },
   audio: { muted: true, rain: 0.55, wind: 0.4, fire: 0.45, birds: 0.4 },
   birds: { enabled: true, maxCount: 4 },
+  outdoor: { enabled: true, x: null, y: null, mode: 'auto', text: '' },
+  characters: { enabled: true, maxCount: 4, list: [] },
   rain: false,
   lightning: false,
   thunder: false,
@@ -48,6 +51,8 @@ let settings = {
   solar: { ...DEFAULTS.solar },
   audio: { ...DEFAULTS.audio },
   birds: { ...DEFAULTS.birds },
+  outdoor: { ...DEFAULTS.outdoor },
+  characters: { ...DEFAULTS.characters, list: [] },
   events: { ...DEFAULTS.events },
   decor: { ...DEFAULTS.decor },
 };
@@ -55,6 +60,7 @@ let settings = {
 function loadSettings() {
   try {
     const raw = JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8'));
+    const rawChars = raw.characters && typeof raw.characters === 'object' ? raw.characters : {};
     settings = {
       ...DEFAULTS,
       ...raw,
@@ -64,6 +70,12 @@ function loadSettings() {
       solar: { ...DEFAULTS.solar, ...(raw.solar || {}) },
       audio: { ...DEFAULTS.audio, ...(raw.audio || {}) },
       birds: { ...DEFAULTS.birds, ...(raw.birds || {}) },
+      outdoor: { ...DEFAULTS.outdoor, ...(raw.outdoor || {}) },
+      characters: {
+        ...DEFAULTS.characters,
+        ...rawChars,
+        list: Array.isArray(rawChars.list) ? rawChars.list : [],
+      },
       events: { ...DEFAULTS.events, ...(raw.events || {}) },
       decor: { ...DEFAULTS.decor, ...(raw.decor || {}) },
     };
@@ -402,6 +414,8 @@ ipcMain.on('set', (_e, patch) => {
     solar: patch.solar ? { ...settings.solar, ...patch.solar } : settings.solar,
     audio: patch.audio ? { ...settings.audio, ...patch.audio } : settings.audio,
     birds: patch.birds ? { ...settings.birds, ...patch.birds } : settings.birds,
+    outdoor: patch.outdoor ? { ...settings.outdoor, ...patch.outdoor } : settings.outdoor,
+    characters: patch.characters ? { ...settings.characters, ...patch.characters } : settings.characters,
     events: patch.events ? { ...settings.events, ...patch.events } : settings.events,
     decor: patch.decor ? { ...settings.decor, ...patch.decor } : settings.decor,
   };
